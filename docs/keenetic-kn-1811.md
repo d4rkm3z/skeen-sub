@@ -31,3 +31,61 @@ shasum -a 256 "$binary"
 Expect an AArch64 ELF executable with static linkage. The commands
 `update` and `rollback` use the supplied sing-box binary. HTTPS sources
 also require curl with TLS support on `PATH`.
+
+## Compatibility lab
+
+The test ran on a Mac with QEMU 11.1.4 in TCG mode. The guest used two
+emulated Cortex-A53 cores, 512 MiB of RAM, Debian Linux 4.9.320 for ARM64,
+and an ext4 scratch disk. Its network was limited to guest loopback.
+The validator was the official sing-box 1.13.3 ARM64 musl release. HTTPS
+used Entware curl 8.15.0 and a local mock server with a synthetic CA.
+[Debian kernel archive](https://archive.debian.org/debian-security/pool/updates/main/l/linux/) ·
+[sing-box 1.13.3](https://github.com/SagerNet/sing-box/releases/tag/v1.13.3)
+
+The old Debian kernel failed early when QEMU included its modern
+`rng-seed` device-tree property. The lab booted with
+`-machine virt,highmem=off,gic-version=2,dtb-randomness=off` and supplied
+guest entropy through `virtio-rng-device`.
+[QEMU ARM virt settings](https://www.qemu.org/docs/master/system/arm/virt.html)
+
+Run the smoke test in the prepared Linux guest as shown below. Use a
+fresh directory on the test filesystem and expose the cross-built
+`skeen-sub`, BusyBox, and sing-box in the guest.
+
+```sh
+work=$(mktemp -d /work/skeen-sub.XXXXXXXX)
+sh tests/kn1811-smoke.sh "$work" "$PWD/tests/fixtures/subscriptions" "$(command -v sing-box)"
+```
+
+For the HTTPS branch, append the path to a private HTTPS URL file and its
+CA certificate. The mock URL should serve `vless-base64.txt` over TLS. Use
+a test guest without external networking. Expect `KN1811_SMOKE_PASS` after
+the benchmark rows.
+
+## Measurements
+
+The stripped musl binary built with Rust 1.94.0 occupies **772,048 bytes**
+on disk, or **396,071 bytes** compressed with `gzip -n`. Its SHA-256 is
+`39952c2106b0227a712d24a471fd7672e4f471bc273dff1ac1faa8265a7edd49`.
+
+| Workload | RSS in KiB |
+|---|---:|
+| Offline generation, 4 nodes | 788–792 |
+| Offline generation, 1,024 nodes | 3,016 |
+| Standalone `sing-box check`, 4 nodes | 37,788–38,648 |
+| Update with validation, 4 nodes | 37,160–38,348 |
+| Update with validation, 1,024 synthetic nodes | 44,064–44,928 |
+| HTTPS update with validation, 2 nodes | 37,040–38,252 |
+| Sampled sum of updater and validator RSS, 4 nodes | 29,152 |
+| Sampled sum of updater and validator RSS, 1,024 nodes | 43,704 |
+
+BusyBox `time` reported the highest single-process RSS in each timed
+workload over three runs. The last two rows sum simultaneous
+`/proc/PID/status` samples from separate runs. Sampling can miss peaks.
+These are emulator measurements for the listed synthetic workloads.
+[Linux RSS accounting](https://man7.org/linux/man-pages/man2/getrusage.2.html)
+
+Publication, stale cache fallback, and rollback passed on the ext4 test
+disk. The lab uses a Debian kernel and the upstream musl sing-box build.
+Firmware-specific behavior, the installed Entware sing-box package, and
+traffic on a physical KN-1811 still require device verification.
