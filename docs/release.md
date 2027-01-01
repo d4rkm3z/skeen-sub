@@ -41,6 +41,15 @@ Choose a new output directory for each packaging run. The workflow checks
 the archives against the manifest and runs the packaged x86-64 binary.
 The [KN-1811 lab notes](keenetic-kn-1811.md) cover the ARM64 environment.
 
+The local v0.1.0 rebuild from source revision `34abd9a` used Rust 1.94.0.
+Both archives passed `shasum -a 256 -c SHA256SUMS`. The executables extracted
+from the archives matched the cross-build outputs byte-for-byte.
+
+| Archive target | Bytes | SHA-256 |
+| --- | ---: | --- |
+| ARM64 musl | 413,047 | `77c9f71314a83fbad23208ad683160956960d4c9a4ae02e9b9d464cf7460b022` |
+| x86-64 musl | 448,343 | `68e002e62d0ae3b667288d12a5e23e8ceb193d0a891ea11f9e6c13544afbb42e` |
+
 The v0.1.0 archives were also verified in local Linux 4.9 guests. Both
 packaged binaries reported the release version and generated candidates.
 On ARM64, sing-box 1.13.3 validated the candidates and the ext4 smoke test
