@@ -20,4 +20,6 @@ identity scheme for the implementation.
 The shape follows the
 [Xray share link proposal](https://github.com/XTLS/Xray-core/discussions/716)
 and the [sing-box VLESS schema](https://sing-box.sagernet.org/en/docs/configuration/outbound/vless/).
-BlancVPN and VPNd.io response formats remain unverified.
+A live BlancVPN response was imported separately as a Base64-encoded list of
+VLESS TCP/REALITY profiles and passed `sing-box check`. VPNd.io remains
+unverified. See the [backlog](../../../BACKLOG.md).
