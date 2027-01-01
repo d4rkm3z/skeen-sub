@@ -318,6 +318,54 @@ fn state_commands_reject_directories_accessible_to_group_or_others() {
 }
 
 #[test]
+fn update_keeps_the_accepted_generation_when_the_default_endpoint_becomes_shared() {
+    let tmp = TestRun::new();
+    let initial = report(tmp.update(PLAIN.as_ref()));
+    let index = tmp.state.join("index.json");
+    let original_index = fs::read(&index).unwrap();
+    let config = tmp.state.join(initial["config"].as_str().unwrap());
+    let original_config = fs::read(&config).unwrap();
+    let published: Value = serde_json::from_slice(&original_config).unwrap();
+    assert_eq!(
+        published["outbounds"][0]["default"],
+        "mock-a@ws.example.invalid:443"
+    );
+
+    let original_feed = fs::read_to_string(PLAIN).unwrap();
+    let second_profile = original_feed.replace("path=%2Fproxy", "path=%2Fother");
+    assert_ne!(original_feed, second_profile);
+    let expanded_feed = tmp.feed.with_file_name("expanded-feed.txt");
+    fs::write(
+        &expanded_feed,
+        format!(
+            "{}\n{}\n",
+            original_feed.trim_end(),
+            second_profile.trim_end()
+        ),
+    )
+    .unwrap();
+
+    let failed = tmp.update(&expanded_feed);
+    assert!(
+        !failed.status.success(),
+        "update accepted an ambiguous default"
+    );
+    assert!(failed.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&failed.stderr)
+            .contains("Selector default must reference a member.")
+    );
+    assert_eq!(fs::read(&index).unwrap(), original_index);
+    assert_eq!(fs::read(&config).unwrap(), original_config);
+    assert_eq!(
+        fs::read(config.with_file_name("mock-a.feed")).unwrap(),
+        original_feed.as_bytes()
+    );
+    assert_eq!(report(tmp.status())["config"], initial["config"]);
+    assert_eq!(generation_count(&tmp.state), 1);
+}
+
+#[test]
 fn corrupt_index_leaves_generations_untouched() {
     let tmp = TestRun::new();
     let initial = report(tmp.update(PLAIN.as_ref()));
