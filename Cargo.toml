@@ -1,0 +1,14 @@
+[package]
+name = "skeen-sub"
+version = "0.1.0-dev"
+edition = "2024"
+description = "Standalone Rust CLI for managing sing-box subscriptions"
+license = "MIT"
+repository = "https://github.com/d4rkm3z/skeen-sub"
+readme = "README.md"
+keywords = ["sing-box", "keenetic", "subscriptions", "cli"]
+categories = ["command-line-utilities"]
+
+[profile.release]
+strip = "symbols"
+lto = "thin"
