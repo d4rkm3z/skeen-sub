@@ -19,8 +19,10 @@ cargo run --locked -- generate tests/fixtures/subscriptions/sing-box-template.js
 sing-box check -c target/example-candidate.json
 ```
 
-每次运行时请使用新的输出路径。命令将节点追加到指定的 selector，保留其现有成员及
-模板中的路由和 DNS 设置。每条 URI 都需要指定端口和 `sni`。请将私有输入和生成结果
+每次运行时请使用新的输出路径。命令将节点追加到指定的 `selector` 或 `urltest`，
+保留其现有成员及模板中的路由和 DNS 设置。要将来源分配给多个组，请在来源文件之后
+添加 `--bind GROUP SOURCE`。使用显式绑定时，必须包含主组，并让每个来源至少绑定到一组。
+每条 URI 都需要指定端口和 `sni`。请将私有输入和生成结果
 放在 Git 忽略的 `local/` 目录中。
 
 ## 开发计划

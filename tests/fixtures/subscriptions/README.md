@@ -10,6 +10,7 @@ These fixtures represent two hypothetical sources. All hosts are reserved
 | `vless-base64.decoded.txt` | Reference text for the Base64 feed |
 | `vps-mock.txt` | Synthetic VLESS/gRPC/TLS and Hysteria2/TLS profiles |
 | `sing-box-template.json` | Local template for running the offline generator |
+| `sing-box-groups-template.json` | Selector and URL test groups with a local DNS server |
 | `sing-box-expected.json` | Example output with both nodes, a selector and a local routing rule |
 
 Both feeds use the display name `Mock Node` to exercise tag collisions.

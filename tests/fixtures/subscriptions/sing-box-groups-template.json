@@ -1,0 +1,12 @@
+{
+  "dns": {
+    "servers": [{"type": "local", "tag": "system"}],
+    "final": "system"
+  },
+  "outbounds": [
+    {"type": "selector", "tag": "proxy", "outbounds": ["auto", "local"], "default": "auto"},
+    {"type": "urltest", "tag": "auto", "outbounds": [], "interval": "3m"},
+    {"type": "direct", "tag": "local"}
+  ],
+  "route": {"final": "proxy"}
+}

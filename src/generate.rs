@@ -11,22 +11,33 @@ use std::path::Path;
 const MAX_FILE_BYTES: u64 = 1024 * 1024;
 const MAX_NODES: usize = 1024;
 const MAX_SOURCES: usize = 16;
+const MAX_BINDINGS: usize = 64;
 const MAX_URI_BYTES: usize = 8192;
 const BAD_URI: &str = "Invalid or unsupported proxy URI.";
 type Result<T> = std::result::Result<T, &'static str>;
+type Bindings<'a> = BTreeMap<&'a str, HashSet<&'a str>>;
 
 pub fn run(args: &[OsString]) -> Result<()> {
-    let [template, group, output, sources @ ..] = args else {
+    let [template, group, output, inputs @ ..] = args else {
         return Err("Invalid generate arguments. Run 'skeen-sub --help' for usage.");
     };
+    let split = inputs
+        .chunks(2)
+        .position(|pair| pair[0] == "--bind")
+        .map_or(inputs.len(), |index| 2 * index);
+    let (sources, binding_args) = inputs.split_at(split);
     if sources.is_empty() || !sources.len().is_multiple_of(2) || sources.len() / 2 > MAX_SOURCES {
         return Err("Expected one to sixteen source ID and file pairs.");
     }
-    let group = group.to_str().ok_or("Invalid selector tag.")?;
+    let group = group
+        .to_str()
+        .filter(|tag| !tag.is_empty())
+        .ok_or("Invalid group tag.")?;
     let mut config: Value = serde_json::from_slice(&read(Path::new(template))?)
         .map_err(|_| "Invalid template JSON.")?;
     let mut ids = HashSet::new();
     let mut nodes = Vec::new();
+    let mut node_count = 0;
     for pair in sources.chunks_exact(2) {
         let id = pair[0]
             .to_str()
@@ -36,11 +47,49 @@ pub fn run(args: &[OsString]) -> Result<()> {
             return Err("Duplicate source ID.");
         }
         let body = read(Path::new(&pair[1]))?;
-        let mut source = parse(id, &body, MAX_NODES - nodes.len())?;
-        nodes.append(&mut source);
+        let source = parse(id, &body, MAX_NODES - node_count)?;
+        node_count += source.len();
+        nodes.push((id, source));
     }
-    merge(&mut config, group, nodes)?;
+    let bindings = parse_bindings(group, &ids, binding_args)?;
+    merge(&mut config, &bindings, nodes)?;
     write_candidate(Path::new(output), &config)
+}
+
+fn parse_bindings<'a>(
+    primary: &'a str,
+    ids: &HashSet<&'a str>,
+    args: &'a [OsString],
+) -> Result<Bindings<'a>> {
+    if args.is_empty() {
+        return Ok(BTreeMap::from([(primary, ids.clone())]));
+    }
+    if !args.len().is_multiple_of(3) || args.len() / 3 > MAX_BINDINGS {
+        return Err("Expected --bind GROUP SOURCE for each binding.");
+    }
+    let mut bindings = Bindings::new();
+    let mut assigned = HashSet::new();
+    for parts in args.chunks_exact(3) {
+        if parts[0] != "--bind" {
+            return Err("Expected --bind GROUP SOURCE for each binding.");
+        }
+        let tag = parts[1]
+            .to_str()
+            .filter(|tag| !tag.is_empty())
+            .ok_or("Invalid group tag.")?;
+        let id = parts[2]
+            .to_str()
+            .filter(|id| ids.contains(id))
+            .ok_or("Unknown source in binding.")?;
+        if !bindings.entry(tag).or_default().insert(id) {
+            return Err("Duplicate group binding.");
+        }
+        assigned.insert(id);
+    }
+    if !bindings.contains_key(primary) || assigned != *ids {
+        return Err("Bind the primary group and every source explicitly.");
+    }
+    Ok(bindings)
 }
 
 fn valid_id(id: &str) -> bool {
@@ -281,7 +330,11 @@ fn add_vless(
     Ok(())
 }
 
-fn merge(config: &mut Value, group: &str, nodes: Vec<Value>) -> Result<()> {
+fn merge(
+    config: &mut Value,
+    bindings: &Bindings<'_>,
+    sources: Vec<(&str, Vec<Value>)>,
+) -> Result<()> {
     let mut tags = HashSet::new();
     if let Some(endpoints) = config.get("endpoints") {
         for endpoint in endpoints.as_array().ok_or("Invalid template endpoints.")? {
@@ -292,32 +345,58 @@ fn merge(config: &mut Value, group: &str, nodes: Vec<Value>) -> Result<()> {
         .get_mut("outbounds")
         .and_then(Value::as_array_mut)
         .ok_or("Template must contain an outbounds array.")?;
-    let mut selected = None;
+    let mut group_indices = BTreeMap::new();
     for (index, node) in outbounds.iter().enumerate() {
-        if add_tag(&mut tags, node)? == group {
-            selected = Some(index);
-        }
+        let tag = add_tag(&mut tags, node)?;
+        group_indices.insert(tag.to_owned(), index);
     }
-    let selector = &mut outbounds[selected.ok_or("Selector not found in template.")?];
-    if selector["type"] != "selector" {
-        return Err("Selected outbound must be a selector.");
+    let mut source_tags = Vec::new();
+    for (id, nodes) in &sources {
+        let added = nodes
+            .iter()
+            .map(|node| add_tag(&mut tags, node))
+            .collect::<Result<Vec<_>>>()?;
+        source_tags.push((*id, added));
     }
-    let default = selector.get("default").cloned();
-    let members = selector
+    for (&group, ids) in bindings {
+        let index = group_indices
+            .get(group)
+            .ok_or("Group not found in template.")?;
+        let added = source_tags
+            .iter()
+            .filter(|(id, _)| ids.contains(id))
+            .flat_map(|(_, tags)| tags.iter().copied());
+        populate_group(&mut outbounds[*index], group, &tags, added)?;
+    }
+    outbounds.extend(sources.into_iter().flat_map(|(_, nodes)| nodes));
+    Ok(())
+}
+
+fn populate_group<'a>(
+    outbound: &mut Value,
+    tag: &str,
+    tags: &HashSet<String>,
+    added: impl Iterator<Item = &'a str>,
+) -> Result<()> {
+    let default = match outbound["type"].as_str() {
+        Some("selector") => outbound.get("default").cloned(),
+        Some("urltest") => None,
+        _ => return Err("Selected outbound must be a selector or urltest."),
+    };
+    let members = outbound
         .get_mut("outbounds")
         .and_then(Value::as_array_mut)
-        .ok_or("Selector must contain an outbounds array.")?;
-    for node in &nodes {
-        let tag = add_tag(&mut tags, node)?;
-        if !members.iter().any(|member| member == tag) {
-            members.push(json!(tag));
-        }
-    }
+        .ok_or("Group must contain an outbounds array.")?;
     let mut seen = HashSet::new();
     for member in members.iter() {
-        let tag = member.as_str().ok_or("Invalid selector member.")?;
-        if tag == group || !tags.contains(tag) || !seen.insert(tag) {
-            return Err("Invalid selector member.");
+        let member = member.as_str().ok_or("Invalid group member.")?;
+        if member == tag || !tags.contains(member) || !seen.insert(member.to_owned()) {
+            return Err("Invalid group member.");
+        }
+    }
+    for member in added {
+        if seen.insert(member.to_owned()) {
+            members.push(json!(member));
         }
     }
     if let Some(default) = default {
@@ -326,7 +405,6 @@ fn merge(config: &mut Value, group: &str, nodes: Vec<Value>) -> Result<()> {
             return Err("Selector default must reference a member.");
         }
     }
-    outbounds.extend(nodes);
     Ok(())
 }
 

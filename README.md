@@ -21,7 +21,10 @@ sing-box check -c target/example-candidate.json
 ```
 
 Use a new output path each time. The command appends nodes to the named
-selector and preserves its existing members and the template's routing and DNS.
+`selector` or `urltest` and preserves its existing members and the template's
+routing and DNS. To distribute sources across several groups, append one or
+more `--bind GROUP SOURCE` options after the source files. With bindings,
+include the primary group and assign every source to at least one group.
 Use an explicit port and `sni` in each URI. Keep private inputs and candidates
 under ignored `local/`.
 

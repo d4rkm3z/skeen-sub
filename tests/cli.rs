@@ -4,6 +4,90 @@ const TEMPLATE: &str = "tests/fixtures/subscriptions/sing-box-template.json";
 const PLAIN: &str = "tests/fixtures/subscriptions/vless-plain.txt";
 const BASE64: &str = "tests/fixtures/subscriptions/vless-base64.txt";
 const VPS: &str = "tests/fixtures/subscriptions/vps-mock.txt";
+const GROUPS: &str = "tests/fixtures/subscriptions/sing-box-groups-template.json";
+
+#[test]
+fn generate_binds_sources_to_selector_and_urltest() {
+    let temp = tempfile::tempdir().unwrap();
+    let candidate = temp.path().join("candidate.json");
+    let result = Command::new(env!("CARGO_BIN_EXE_skeen-sub"))
+        .args(["generate", GROUPS, "proxy"])
+        .arg(&candidate)
+        // The same feed under two source IDs must produce two distinct tags.
+        .args([
+            "a", PLAIN, "b", PLAIN, "--bind", "proxy", "a", "--bind", "auto", "b",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "configured source bindings must be accepted"
+    );
+    let config: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(candidate).unwrap()).unwrap();
+    let template: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(GROUPS).unwrap()).unwrap();
+    assert_eq!(config["dns"], template["dns"]);
+    assert_eq!(config["route"], template["route"]);
+    assert_eq!(
+        config["outbounds"][0]["outbounds"],
+        serde_json::json!(["auto", "local", "a@ws.example.invalid:443"])
+    );
+    assert_eq!(
+        config["outbounds"][1]["outbounds"],
+        serde_json::json!(["b@ws.example.invalid:443"])
+    );
+    assert_eq!(config["outbounds"][0]["default"], "auto");
+    assert_eq!(config["outbounds"][1]["interval"], "3m");
+    assert_eq!(config["outbounds"][2], template["outbounds"][2]);
+}
+
+#[test]
+fn generate_rejects_invalid_bindings_and_tag_collisions() {
+    let temp = tempfile::tempdir().unwrap();
+    let candidate = temp.path().join("candidate.json");
+    let collision = temp.path().join("collision.json");
+    let mut template: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(GROUPS).unwrap()).unwrap();
+    template["outbounds"][2]["tag"] = serde_json::json!("a@ws.example.invalid:443");
+    template["outbounds"][0]["outbounds"][1] = serde_json::json!("a@ws.example.invalid:443");
+    std::fs::write(&collision, serde_json::to_vec(&template).unwrap()).unwrap();
+    for (template, binding, diagnostic) in [
+        (GROUPS, vec!["--bind", "proxy", "unknown"], "Unknown source"),
+        (
+            GROUPS,
+            vec!["--bind", "proxy", "a", "--bind", "proxy", "a"],
+            "Duplicate group binding",
+        ),
+        (
+            GROUPS,
+            vec!["--bind", "proxy", "a", "--bind", "missing", "a"],
+            "Group not found",
+        ),
+        (
+            GROUPS,
+            vec!["--bind", "proxy", "a", "--bind", "local", "a"],
+            "must be a selector",
+        ),
+        (
+            collision.to_str().unwrap(),
+            vec!["--bind", "proxy", "a"],
+            "Conflicting outbound",
+        ),
+    ] {
+        let result = Command::new(env!("CARGO_BIN_EXE_skeen-sub"))
+            .args(["generate", template, "proxy"])
+            .arg(&candidate)
+            .args(["a", PLAIN])
+            .args(binding)
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert!(String::from_utf8_lossy(&result.stderr).contains(diagnostic));
+        assert!(result.stdout.is_empty());
+        assert!(!candidate.exists());
+    }
+}
 
 #[test]
 fn generate_accepts_local_mock_subscriptions() {
