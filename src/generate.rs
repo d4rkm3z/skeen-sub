@@ -1,7 +1,8 @@
 use base64::{Engine, engine::general_purpose};
 use percent_encoding::percent_decode_str;
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, HashSet};
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, HashSet, btree_map::Entry};
 use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io::{Read, Write};
@@ -216,20 +217,40 @@ pub(crate) fn parse(id: &str, body: &[u8], remaining: usize) -> Result<Vec<Value
         decoded = decode_base64(&compact).ok_or("Invalid Base64 subscription.")?;
         std::str::from_utf8(&decoded).map_err(|_| "Subscription must be UTF-8.")?
     };
-    let mut nodes = BTreeMap::new();
-    for line in text.lines().map(str::trim).filter(|line| !line.is_empty()) {
-        if nodes.len() == remaining {
+    let mut endpoints = BTreeMap::<_, BTreeMap<_, Value>>::new();
+    let lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
+    for (index, line) in lines.enumerate() {
+        if index == remaining {
             return Err("Too many proxy nodes.");
         }
         let (tag, node) = parse_uri(id, line)?;
-        if nodes.insert(tag, node).is_some() {
-            return Err("Duplicate endpoint in one source.");
+        // Fingerprint the parsed settings so URI spelling and display names do not affect tags.
+        let settings = serde_json::to_vec(&node).map_err(|_| "Could not encode proxy settings.")?;
+        let fingerprint = general_purpose::URL_SAFE_NO_PAD.encode(Sha256::digest(settings));
+        match endpoints.entry(tag).or_default().entry(fingerprint) {
+            Entry::Vacant(entry) => {
+                entry.insert(node);
+            }
+            Entry::Occupied(entry) if entry.get() != &node => {
+                return Err("Conflicting proxy profile fingerprints.");
+            }
+            Entry::Occupied(_) => {}
         }
     }
-    if nodes.is_empty() {
+    if endpoints.is_empty() {
         return Err("Subscription is empty.");
     }
-    Ok(nodes.into_values().collect())
+    let mut nodes = Vec::new();
+    for (tag, profiles) in endpoints {
+        let shared = profiles.len() > 1;
+        for (fingerprint, mut node) in profiles {
+            if shared {
+                node["tag"] = json!(format!("{tag}~{fingerprint}"));
+            }
+            nodes.push(node);
+        }
+    }
+    Ok(nodes)
 }
 
 fn decode_component(value: &str) -> Result<String> {
@@ -534,6 +555,38 @@ pub(crate) fn candidate_bytes(config: &Value) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keeps_distinct_profiles_at_the_same_endpoint_with_stable_tags() {
+        let fixture = include_str!("../tests/fixtures/subscriptions/vless-base64.decoded.txt");
+        let first = fixture.trim();
+        let second = first.replace("sid=0123abcd", "sid=0123abce");
+        let third = first.replace("sid=0123abcd", "sid=0123abcf");
+        let renamed = first.replace("#Mock%20Node", "#Another%20label");
+        let feed = format!("{first}\n{second}\n{renamed}");
+        let nodes = parse("mock", feed.as_bytes(), MAX_NODES).unwrap();
+        assert_eq!(nodes.len(), 2);
+        assert_ne!(nodes[0]["tag"], nodes[1]["tag"]);
+        for node in &nodes {
+            let tag = node["tag"].as_str().unwrap();
+            assert!(tag.starts_with("mock@raw.example.invalid:443~"));
+            assert!(!tag.contains("22222222-2222-4222-8222-222222222222"));
+        }
+
+        let reordered = format!("{second}\n{first}");
+        assert_eq!(
+            parse("mock", reordered.as_bytes(), MAX_NODES),
+            Ok(nodes.clone())
+        );
+        let expanded = format!("{third}\n{reordered}");
+        let expanded = parse("mock", expanded.as_bytes(), MAX_NODES).unwrap();
+        assert_eq!(expanded.len(), 3);
+        assert!(nodes.iter().all(|node| expanded.contains(node)));
+        assert_eq!(
+            parse("mock", feed.as_bytes(), 2),
+            Err("Too many proxy nodes.")
+        );
+    }
 
     #[test]
     fn reality_tcp_accepts_the_explicit_default_header_only() {
