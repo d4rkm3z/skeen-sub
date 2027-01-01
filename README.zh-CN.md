@@ -15,6 +15,7 @@
 它支持 VLESS 的 TCP/Reality、gRPC/TLS 和 WebSocket/TLS，以及使用 TLS 的 Hysteria2。
 支持的参数限于[合成示例](tests/fixtures/subscriptions/)中的配置。
 VLESS 支持 `chrome` 和 `firefox` uTLS 指纹。
+TCP/REALITY 接受显式默认值 `headerType=none`。
 
 ```sh
 cargo run --locked -- generate tests/fixtures/subscriptions/sing-box-template.json proxy \

@@ -16,6 +16,7 @@
 gRPC/TLS и WebSocket/TLS, а также Hysteria2 с TLS. Набор параметров ограничен
 профилями из [синтетических примеров](tests/fixtures/subscriptions/).
 Для VLESS поддерживаются отпечатки uTLS `chrome` и `firefox`.
+TCP/REALITY принимает явное значение по умолчанию `headerType=none`.
 
 ```sh
 cargo run --locked -- generate tests/fixtures/subscriptions/sing-box-template.json proxy \

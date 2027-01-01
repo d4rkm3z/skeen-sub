@@ -380,6 +380,12 @@ fn add_vless(
             node["transport"] = json!({"type": "grpc", "service_name": service});
         }
         (Some("reality"), Some("tcp" | "raw") | None) => {
+            if options
+                .remove("headerType")
+                .is_some_and(|header_type| header_type != "none")
+            {
+                return Err(BAD_URI);
+            }
             let key = options
                 .remove("pbk")
                 .filter(|value| {
@@ -528,6 +534,22 @@ pub(crate) fn candidate_bytes(config: &Value) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reality_tcp_accepts_the_explicit_default_header_only() {
+        let fixture = include_str!("../tests/fixtures/subscriptions/vless-base64.decoded.txt");
+        let (head, label) = fixture.trim().split_once('#').unwrap();
+        let expected = parse_uri("test", fixture.trim()).unwrap();
+
+        assert_eq!(
+            parse_uri("test", &format!("{head}&headerType=none#{label}")).unwrap(),
+            expected
+        );
+        assert_eq!(
+            parse_uri("test", &format!("{head}&headerType=http#{label}")),
+            Err(BAD_URI)
+        );
+    }
 
     #[test]
     fn preserves_firefox_fingerprint_for_reality_and_grpc() {

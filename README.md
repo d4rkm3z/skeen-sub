@@ -15,7 +15,8 @@ The `generate` command builds a sing-box candidate offline.
 It reads local URI lists or Base64 feeds and supports VLESS with TCP/Reality,
 gRPC/TLS or WebSocket/TLS, plus Hysteria2 with TLS. The supported URI parameters
 are limited to the profiles in the [synthetic examples](tests/fixtures/subscriptions/).
-VLESS accepts `chrome` and `firefox` uTLS fingerprints.
+VLESS accepts `chrome` and `firefox` uTLS fingerprints. TCP/REALITY also
+accepts the explicit default `headerType=none`.
 
 ```sh
 cargo run --locked -- generate tests/fixtures/subscriptions/sing-box-template.json proxy \
