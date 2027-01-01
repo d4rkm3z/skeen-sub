@@ -17,6 +17,11 @@ gRPC/TLS or WebSocket/TLS, plus Hysteria2 with TLS. The supported URI parameters
 are limited to the profiles in the [synthetic examples](tests/fixtures/subscriptions/).
 VLESS accepts `chrome` and `firefox` uTLS fingerprints. TCP/REALITY also
 accepts the explicit default `headerType=none`.
+Within one source, identical connection settings produce a single outbound.
+Distinct profiles sharing a host and port get separate tags that are stable
+when the feed is reordered. A host and port with one distinct profile keep
+their existing `SOURCE@HOST:PORT` tag. If that address later has multiple
+profiles, use a specific generated tag for any explicit selector default.
 
 ```sh
 cargo run --locked -- generate tests/fixtures/subscriptions/sing-box-template.json proxy \

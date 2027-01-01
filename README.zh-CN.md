@@ -16,6 +16,10 @@
 支持的参数限于[合成示例](tests/fixtures/subscriptions/)中的配置。
 VLESS 支持 `chrome` 和 `firefox` uTLS 指纹。
 TCP/REALITY 接受显式默认值 `headerType=none`。
+同一来源中，连接设置相同的配置只生成一个出站。共享主机和端口的不同配置
+具有各自的标签，订阅顺序变化时标签保持稳定。只有一个配置的地址保留原有的
+`SOURCE@HOST:PORT` 标签。如果同一地址后来出现多个配置，为选择器显式设置
+`default` 时请使用具体配置的生成标签。
 
 ```sh
 cargo run --locked -- generate tests/fixtures/subscriptions/sing-box-template.json proxy \

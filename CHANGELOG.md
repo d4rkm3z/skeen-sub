@@ -6,6 +6,8 @@
   support for selected VLESS and Hysteria2 profiles and `chrome` or `firefox`
   VLESS uTLS fingerprints. VLESS TCP/REALITY accepts the explicit
   `headerType=none` default.
+- Import distinct profiles that share a host and port, merging profiles with
+  identical connection settings within each source.
 - Assign several sources to existing `selector` and `urltest` groups while
   preserving local DNS, routes, and default selections.
 - Refresh local or HTTPS feeds, retain each source's last accepted snapshot,
