@@ -1,0 +1,58 @@
+name: Release artifacts
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      RUSTUP_TOOLCHAIN: '1.94.0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install release toolchain
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          rustup target add aarch64-unknown-linux-musl x86_64-unknown-linux-musl
+      - name: Test release packaging
+        run: python3 -EB tests/test_package_release.py
+      - name: Build and package Linux binaries
+        run: |
+          set --
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            set -- "$GITHUB_REF_NAME"
+          fi
+          sh scripts/build_release.sh target/release-artifacts "$@"
+      - name: Verify checksums and run the packaged x86-64 binary
+        working-directory: target/release-artifacts
+        run: |
+          sha256sum --strict -c SHA256SUMS
+          archive=(skeen-sub-*-x86_64-unknown-linux-musl.tar.gz)
+          test "${#archive[@]}" -eq 1
+          package="${archive[0]%.tar.gz}"
+          version="${package#skeen-sub-}"
+          version="${version%-x86_64-unknown-linux-musl}"
+          unpacked=$(mktemp -d)
+          tar -xzf "${archive[0]}" -C "$unpacked"
+          test "$("$unpacked/$package/skeen-sub" --version)" = "skeen-sub $version"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: skeen-sub-release-${{ github.run_attempt }}
+          path: |
+            target/release-artifacts/*.tar.gz
+            target/release-artifacts/SHA256SUMS
+          if-no-files-found: error
+          compression-level: 0

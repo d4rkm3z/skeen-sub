@@ -100,6 +100,51 @@ class PackageTests(unittest.TestCase):
         self.assertNotEqual(self.package().returncode, 0)
         self.assertEqual(manifest.read_bytes(), old)
 
+    def test_build_driver_selects_bundled_linker_for_both_locked_targets(self):
+        wrapper = SCRIPT.with_name("build_release.sh")
+        installed = self.root / "scripts" / wrapper.name
+        self.assertTrue(wrapper.is_file(), "release build driver should exist")
+        shutil.copyfile(wrapper, installed)
+        bin_dir = self.root / "bin"
+        bin_dir.mkdir()
+        sysroot = self.root / "tool chain"
+        host = "x86_64-apple-darwin"
+        linker = sysroot / "lib" / "rustlib" / host / "bin" / "rust-lld"
+        linker.parent.mkdir(parents=True)
+        linker.touch(mode=0o700)
+        rustc = bin_dir / "rustc"
+        rustc.write_text(
+            "#!/bin/sh\n"
+            f"[ \"$1\" != \"-vV\" ] || {{ printf '%s\\n' 'host: {host}'; exit; }}\n"
+            "printf '%s\\n' \"$TEST_SYSROOT\"\n"
+        )
+        cargo = bin_dir / "cargo"
+        cargo.write_text(
+            "#!/bin/sh\n"
+            'test "$CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER" = "$TEST_LINKER" || exit 1\n'
+            'test "$CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER" = "$TEST_LINKER" || exit 1\n'
+            'printf "%s\\n" "$*" >> "$TEST_CARGO_CALLS"\n'
+        )
+        for stub in (rustc, cargo):
+            stub.chmod(0o700)
+        calls = self.root / "cargo.log"
+        env = os.environ | {
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "TEST_SYSROOT": str(sysroot),
+            "TEST_LINKER": str(linker),
+            "TEST_CARGO_CALLS": str(calls),
+        }
+        result = subprocess.run(
+            ["sh", installed, "target/artifacts", "v0.1.0"],
+            cwd=self.root, env=env, capture_output=True, timeout=5,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(calls.read_text().splitlines(), [
+            "build --locked --release --target-dir target --target aarch64-unknown-linux-musl",
+            "build --locked --release --target-dir target --target x86_64-unknown-linux-musl",
+        ])
+        self.assertTrue((self.root / "target" / "artifacts" / "SHA256SUMS").is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

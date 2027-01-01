@@ -16,6 +16,7 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
+      - run: python3 -EB tests/test_package_release.py
       - run: cargo build --locked --release
       - run: ./target/release/skeen-sub --version
       - run: python3 -EB tests/https_loopback.py ./target/release/skeen-sub
