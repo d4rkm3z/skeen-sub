@@ -88,5 +88,21 @@ These are emulator measurements for the listed synthetic workloads.
 
 Publication, stale cache fallback, and rollback passed on the ext4 test
 disk. The lab uses a Debian kernel and the upstream musl sing-box build.
-Firmware-specific behavior, the installed Entware sing-box package, and
-traffic on a physical KN-1811 still require device verification.
+
+## Physical device traffic check
+
+The static ARM64 v0.1.0 build ran on KeeneticOS `5.02.C.2.0-1` with kernel
+`4.9-ndm-6` and Entware `sing-box-go 1.13.3-2`. For each check, skeen-sub
+generated and validated a candidate, then a separate sing-box process
+served a loopback SOCKS port with a single VPS outbound.
+
+| VPS profile | Verified result |
+|---|---|
+| VLESS over TCP with REALITY | HTTPS returned the expected VPS egress IP |
+| VLESS over gRPC with TLS | HTTPS returned the expected VPS egress IP |
+| Hysteria2 over QUIC with TLS on two VPSs | Both HTTPS requests returned the expected VPS egress IP |
+
+Both VLESS profiles used the `firefox` uTLS fingerprint. The check used
+private profiles from the operator's own VPSs. The running service retained
+its PID, and the isolated processes and temporary directory were removed.
+Provider subscription formats require separate verification.

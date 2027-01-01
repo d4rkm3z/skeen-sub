@@ -3,7 +3,8 @@
 ## 0.1.0
 
 - Generate sing-box candidates from local URI lists and Base64 feeds, with
-  support for selected VLESS and Hysteria2 profiles.
+  support for selected VLESS and Hysteria2 profiles and `chrome` or `firefox`
+  VLESS uTLS fingerprints.
 - Assign several sources to existing `selector` and `urltest` groups while
   preserving local DNS, routes, and default selections.
 - Refresh local or HTTPS feeds, retain each source's last accepted snapshot,

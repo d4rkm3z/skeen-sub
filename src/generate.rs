@@ -358,7 +358,7 @@ fn add_vless(
     }
     node["uuid"] = json!(uuid);
     if let Some(fingerprint) = options.remove("fp") {
-        if fingerprint != "chrome" {
+        if !matches!(fingerprint.as_str(), "chrome" | "firefox") {
             return Err(BAD_URI);
         }
         node["tls"]["utls"] = json!({"enabled": true, "fingerprint": fingerprint});
@@ -528,6 +528,23 @@ pub(crate) fn candidate_bytes(config: &Value) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preserves_firefox_fingerprint_for_reality_and_grpc() {
+        let reality = include_str!("../tests/fixtures/subscriptions/vless-base64.decoded.txt");
+        let grpc = include_str!("../tests/fixtures/subscriptions/vps-mock.txt")
+            .lines()
+            .next()
+            .unwrap();
+        for uri in [reality.trim(), grpc] {
+            let uri = uri.replace("fp=chrome", "fp=firefox");
+            let (_, node) = parse_uri("test", &uri).unwrap();
+            assert_eq!(
+                node["tls"]["utls"],
+                json!({"enabled": true, "fingerprint": "firefox"})
+            );
+        }
+    }
 
     #[test]
     fn decodes_password_and_normalizes_ipv6_without_changing_the_port() {

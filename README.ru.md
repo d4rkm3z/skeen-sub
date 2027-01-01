@@ -15,6 +15,7 @@
 из локальных списков URI и Base64. Поддерживаются VLESS с TCP/Reality,
 gRPC/TLS и WebSocket/TLS, а также Hysteria2 с TLS. Набор параметров ограничен
 профилями из [синтетических примеров](tests/fixtures/subscriptions/).
+Для VLESS поддерживаются отпечатки uTLS `chrome` и `firefox`.
 
 ```sh
 cargo run --locked -- generate tests/fixtures/subscriptions/sing-box-template.json proxy \
