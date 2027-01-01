@@ -8,7 +8,20 @@
 
 ## 开发进度
 
-当前版本支持 `--help` 和 `--version`。订阅处理功能仍在规划中。
+实验性 `generate` 命令可从本地 URI 列表或 Base64 订阅离线生成 sing-box 配置。
+它支持 VLESS 的 TCP/Reality、gRPC/TLS 和 WebSocket/TLS，以及使用 TLS 的 Hysteria2。
+支持的参数限于[合成示例](tests/fixtures/subscriptions/)中的配置。
+
+```sh
+cargo run --locked -- generate tests/fixtures/subscriptions/sing-box-template.json proxy \
+  target/example-candidate.json mock-a tests/fixtures/subscriptions/vless-plain.txt \
+  mock-b tests/fixtures/subscriptions/vless-base64.txt vps tests/fixtures/subscriptions/vps-mock.txt
+sing-box check -c target/example-candidate.json
+```
+
+每次运行时请使用新的输出路径。命令将节点追加到指定的 selector，保留其现有成员及
+模板中的路由和 DNS 设置。每条 URI 都需要指定端口和 `sni`。请将私有输入和生成结果
+放在 Git 忽略的 `local/` 目录中。
 
 ## 开发计划
 

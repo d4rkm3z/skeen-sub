@@ -1,0 +1,2 @@
+vless://33333333-3333-4333-8333-333333333333@grpc.example.invalid:443?security=tls&sni=grpc.example.invalid&fp=chrome&type=grpc&serviceName=mock-service#Mock%20Node
+hysteria2://mock-password@quic.example.invalid:443?sni=quic.example.invalid#Mock%20Node

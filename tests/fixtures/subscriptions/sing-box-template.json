@@ -1,0 +1,12 @@
+{
+  "outbounds": [
+    {"type": "selector", "tag": "proxy", "outbounds": [], "default": "mock-a@ws.example.invalid:443"},
+    {"type": "direct", "tag": "local"}
+  ],
+  "route": {
+    "rules": [
+      {"domain_suffix": ["local.example.invalid"], "action": "route", "outbound": "local"}
+    ],
+    "final": "proxy"
+  }
+}

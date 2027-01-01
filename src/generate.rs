@@ -1,0 +1,387 @@
+use base64::{Engine, engine::general_purpose};
+use percent_encoding::percent_decode_str;
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, HashSet};
+use std::ffi::OsString;
+use std::fs::{self, File};
+use std::io::{Read, Write};
+use std::net::{Ipv4Addr, Ipv6Addr};
+use std::path::Path;
+
+const MAX_FILE_BYTES: u64 = 1024 * 1024;
+const MAX_NODES: usize = 1024;
+const MAX_SOURCES: usize = 16;
+const MAX_URI_BYTES: usize = 8192;
+const BAD_URI: &str = "Invalid or unsupported proxy URI.";
+type Result<T> = std::result::Result<T, &'static str>;
+
+pub fn run(args: &[OsString]) -> Result<()> {
+    let [template, group, output, sources @ ..] = args else {
+        return Err("Invalid generate arguments. Run 'skeen-sub --help' for usage.");
+    };
+    if sources.is_empty() || !sources.len().is_multiple_of(2) || sources.len() / 2 > MAX_SOURCES {
+        return Err("Expected one to sixteen source ID and file pairs.");
+    }
+    let group = group.to_str().ok_or("Invalid selector tag.")?;
+    let mut config: Value = serde_json::from_slice(&read(Path::new(template))?)
+        .map_err(|_| "Invalid template JSON.")?;
+    let mut ids = HashSet::new();
+    let mut nodes = Vec::new();
+    for pair in sources.chunks_exact(2) {
+        let id = pair[0]
+            .to_str()
+            .filter(|id| valid_id(id))
+            .ok_or("Invalid source ID.")?;
+        if !ids.insert(id) {
+            return Err("Duplicate source ID.");
+        }
+        let body = read(Path::new(&pair[1]))?;
+        let mut source = parse(id, &body, MAX_NODES - nodes.len())?;
+        nodes.append(&mut source);
+    }
+    merge(&mut config, group, nodes)?;
+    write_candidate(Path::new(output), &config)
+}
+
+fn valid_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 32
+        && id
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
+}
+
+fn read(path: &Path) -> Result<Vec<u8>> {
+    if !fs::metadata(path).is_ok_and(|info| info.is_file()) {
+        return Err("Input must be a readable regular file.");
+    }
+    let file = File::open(path).map_err(|_| "Could not open input file.")?;
+    let mut bytes = Vec::new();
+    file.take(MAX_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "Could not read input file.")?;
+    if bytes.len() as u64 > MAX_FILE_BYTES {
+        return Err("Input exceeds the size limit.");
+    }
+    Ok(bytes)
+}
+
+fn decode_base64(bytes: &[u8]) -> Option<Vec<u8>> {
+    use general_purpose::{STANDARD, STANDARD_NO_PAD, URL_SAFE, URL_SAFE_NO_PAD};
+    [STANDARD, STANDARD_NO_PAD, URL_SAFE, URL_SAFE_NO_PAD]
+        .iter()
+        .find_map(|engine| engine.decode(bytes).ok())
+}
+
+fn parse(id: &str, body: &[u8], remaining: usize) -> Result<Vec<Value>> {
+    let text = std::str::from_utf8(body).map_err(|_| "Subscription must be UTF-8.")?;
+    let text = text.trim_start_matches('\u{feff}').trim();
+    let decoded;
+    let text = if text.contains("://") {
+        text
+    } else {
+        let compact: Vec<_> = text.bytes().filter(|c| !c.is_ascii_whitespace()).collect();
+        decoded = decode_base64(&compact).ok_or("Invalid Base64 subscription.")?;
+        std::str::from_utf8(&decoded).map_err(|_| "Subscription must be UTF-8.")?
+    };
+    let mut nodes = BTreeMap::new();
+    for line in text.lines().map(str::trim).filter(|line| !line.is_empty()) {
+        if nodes.len() == remaining {
+            return Err("Too many proxy nodes.");
+        }
+        let (tag, node) = parse_uri(id, line)?;
+        if nodes.insert(tag, node).is_some() {
+            return Err("Duplicate endpoint in one source.");
+        }
+    }
+    if nodes.is_empty() {
+        return Err("Subscription is empty.");
+    }
+    Ok(nodes.into_values().collect())
+}
+
+fn decode_component(value: &str) -> Result<String> {
+    let bytes = value.as_bytes();
+    for (index, _) in bytes.iter().enumerate().filter(|(_, c)| **c == b'%') {
+        if !bytes
+            .get(index + 1..index + 3)
+            .is_some_and(|pair| pair.iter().all(u8::is_ascii_hexdigit))
+        {
+            return Err(BAD_URI);
+        }
+    }
+    percent_decode_str(value)
+        .decode_utf8()
+        .ok()
+        .filter(|value| !value.chars().any(char::is_control))
+        .map(|value| value.into_owned())
+        .ok_or(BAD_URI)
+}
+
+fn valid_host(host: &str) -> bool {
+    !host.is_empty()
+        && host.len() <= 253
+        && host.split('.').all(|label| {
+            !label.is_empty()
+                && label.len() <= 63
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || c == b'-')
+        })
+}
+
+fn endpoint(value: &str) -> Result<(String, u16)> {
+    let (host, port) = value.rsplit_once(':').ok_or(BAD_URI)?;
+    if !port.bytes().all(|c| c.is_ascii_digit()) {
+        return Err(BAD_URI);
+    }
+    let port = port
+        .parse::<u16>()
+        .ok()
+        .filter(|port| *port > 0)
+        .ok_or(BAD_URI)?;
+    let host = if let Some(ip) = host
+        .strip_prefix('[')
+        .and_then(|host| host.strip_suffix(']'))
+    {
+        ip.parse::<Ipv6Addr>().map_err(|_| BAD_URI)?.to_string()
+    } else if let Ok(ip) = host.parse::<Ipv4Addr>() {
+        ip.to_string()
+    } else if valid_host(host) {
+        host.to_ascii_lowercase()
+    } else {
+        return Err(BAD_URI);
+    };
+    Ok((host, port))
+}
+
+fn parse_uri(id: &str, line: &str) -> Result<(String, Value)> {
+    if line.len() > MAX_URI_BYTES || line.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return Err(BAD_URI);
+    }
+    let (scheme, tail) = line.split_once("://").ok_or(BAD_URI)?;
+    let (head, _) = tail.split_once('#').unwrap_or((tail, ""));
+    let (authority, query) = head.split_once('?').ok_or(BAD_URI)?;
+    let (credential, address) = authority.split_once('@').ok_or(BAD_URI)?;
+    let (host, port) = endpoint(address.strip_suffix('/').unwrap_or(address))?;
+    let tag = if host.contains(':') {
+        format!("{id}@[{host}]:{port}")
+    } else {
+        format!("{id}@{host}:{port}")
+    };
+    let mut options = BTreeMap::new();
+    for field in query.split('&') {
+        let (key, value) = field.split_once('=').ok_or(BAD_URI)?;
+        if options.insert(key, decode_component(value)?).is_some() {
+            return Err(BAD_URI);
+        }
+    }
+    let server_name = options
+        .remove("sni")
+        .filter(|sni| valid_host(sni))
+        .ok_or(BAD_URI)?;
+    let mut node = json!({
+        "type": scheme, "tag": tag, "server": host, "server_port": port,
+        "tls": {"enabled": true, "server_name": server_name}
+    });
+    match scheme {
+        "vless" => add_vless(&mut node, &mut options, credential)?,
+        "hysteria2" | "hy2" => {
+            let password = decode_component(credential)?;
+            if password.is_empty() {
+                return Err(BAD_URI);
+            }
+            node["type"] = json!("hysteria2");
+            node["password"] = json!(password);
+        }
+        _ => return Err(BAD_URI),
+    }
+    if !options.is_empty() {
+        return Err(BAD_URI);
+    }
+    Ok((tag, node))
+}
+
+fn add_vless(
+    node: &mut Value,
+    options: &mut BTreeMap<&str, String>,
+    credential: &str,
+) -> Result<()> {
+    let uuid = decode_component(credential)?;
+    if uuid.len() != 36
+        || !uuid.bytes().enumerate().all(|(i, byte)| {
+            if matches!(i, 8 | 13 | 18 | 23) {
+                byte == b'-'
+            } else {
+                byte.is_ascii_hexdigit()
+            }
+        })
+        || options
+            .remove("encryption")
+            .is_some_and(|value| value != "none")
+    {
+        return Err(BAD_URI);
+    }
+    node["uuid"] = json!(uuid);
+    if let Some(fingerprint) = options.remove("fp") {
+        if fingerprint != "chrome" {
+            return Err(BAD_URI);
+        }
+        node["tls"]["utls"] = json!({"enabled": true, "fingerprint": fingerprint});
+    }
+    let transport = options.remove("type");
+    match (options.remove("security").as_deref(), transport.as_deref()) {
+        (Some("tls"), Some("ws")) => {
+            let path = options
+                .remove("path")
+                .filter(|value| value.starts_with('/'))
+                .ok_or(BAD_URI)?;
+            node["transport"] = json!({"type": "ws", "path": path});
+        }
+        (Some("tls"), Some("grpc")) => {
+            let service = options
+                .remove("serviceName")
+                .filter(|value| !value.is_empty())
+                .ok_or(BAD_URI)?;
+            node["transport"] = json!({"type": "grpc", "service_name": service});
+        }
+        (Some("reality"), Some("tcp" | "raw") | None) => {
+            let key = options
+                .remove("pbk")
+                .filter(|value| {
+                    general_purpose::URL_SAFE_NO_PAD
+                        .decode(value)
+                        .is_ok_and(|bytes| bytes.len() == 32)
+                })
+                .ok_or(BAD_URI)?;
+            let short_id = options
+                .remove("sid")
+                .filter(|value| {
+                    value.len() <= 16
+                        && value.len().is_multiple_of(2)
+                        && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+                })
+                .ok_or(BAD_URI)?;
+            if node["tls"]["utls"].is_null() {
+                return Err(BAD_URI);
+            }
+            node["tls"]["reality"] =
+                json!({"enabled": true, "public_key": key, "short_id": short_id});
+            if let Some(flow) = options.remove("flow") {
+                if flow != "xtls-rprx-vision" {
+                    return Err(BAD_URI);
+                }
+                node["flow"] = json!(flow);
+            }
+        }
+        _ => return Err(BAD_URI),
+    }
+    Ok(())
+}
+
+fn merge(config: &mut Value, group: &str, nodes: Vec<Value>) -> Result<()> {
+    let mut tags = HashSet::new();
+    if let Some(endpoints) = config.get("endpoints") {
+        for endpoint in endpoints.as_array().ok_or("Invalid template endpoints.")? {
+            add_tag(&mut tags, endpoint)?;
+        }
+    }
+    let outbounds = config
+        .get_mut("outbounds")
+        .and_then(Value::as_array_mut)
+        .ok_or("Template must contain an outbounds array.")?;
+    let mut selected = None;
+    for (index, node) in outbounds.iter().enumerate() {
+        if add_tag(&mut tags, node)? == group {
+            selected = Some(index);
+        }
+    }
+    let selector = &mut outbounds[selected.ok_or("Selector not found in template.")?];
+    if selector["type"] != "selector" {
+        return Err("Selected outbound must be a selector.");
+    }
+    let default = selector.get("default").cloned();
+    let members = selector
+        .get_mut("outbounds")
+        .and_then(Value::as_array_mut)
+        .ok_or("Selector must contain an outbounds array.")?;
+    for node in &nodes {
+        let tag = add_tag(&mut tags, node)?;
+        if !members.iter().any(|member| member == tag) {
+            members.push(json!(tag));
+        }
+    }
+    let mut seen = HashSet::new();
+    for member in members.iter() {
+        let tag = member.as_str().ok_or("Invalid selector member.")?;
+        if tag == group || !tags.contains(tag) || !seen.insert(tag) {
+            return Err("Invalid selector member.");
+        }
+    }
+    if let Some(default) = default {
+        let tag = default.as_str().ok_or("Invalid selector default.")?;
+        if !tag.is_empty() && !seen.contains(tag) {
+            return Err("Selector default must reference a member.");
+        }
+    }
+    outbounds.extend(nodes);
+    Ok(())
+}
+
+fn add_tag<'a>(tags: &mut HashSet<String>, node: &'a Value) -> Result<&'a str> {
+    let tag = node
+        .get("tag")
+        .and_then(Value::as_str)
+        .filter(|tag| !tag.is_empty())
+        .ok_or("Expected a non-empty outbound or endpoint tag.")?;
+    if !tags.insert(tag.to_owned()) {
+        return Err("Conflicting outbound or endpoint tag.");
+    }
+    Ok(tag)
+}
+
+fn write_candidate(path: &Path, config: &Value) -> Result<()> {
+    let directory = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let mut file =
+        tempfile::NamedTempFile::new_in(directory).map_err(|_| "Could not stage candidate.")?;
+    serde_json::to_writer_pretty(&mut file, config).map_err(|_| "Could not write candidate.")?;
+    file.write_all(b"\n")
+        .and_then(|()| file.as_file().sync_all())
+        .map_err(|_| "Could not write candidate.")?;
+    file.persist_noclobber(path)
+        .map_err(|_| "Could not create candidate. Use a new output path.")?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decodes_password_and_normalizes_ipv6_without_changing_the_port() {
+        let (tag, node) = parse_uri(
+            "example",
+            "hy2://mock%3Apass%2Bword@[2001:0db8::1]:8443?sni=mock.invalid",
+        )
+        .unwrap();
+        assert_eq!(tag, "example@[2001:db8::1]:8443");
+        assert_eq!(node["password"], "mock:pass+word");
+        assert_eq!(node["server_port"], 8443);
+    }
+
+    #[test]
+    fn rejects_duplicate_parameters_and_encoded_control_characters() {
+        for uri in [
+            "hy2://pass@mock.invalid:443?sni=mock.invalid&sni=other.invalid",
+            "hy2://pass%0Aword@mock.invalid:443?sni=mock.invalid",
+            "hy2://pass%GGword@mock.invalid:443?sni=mock.invalid",
+        ] {
+            assert_eq!(parse_uri("example", uri), Err(BAD_URI));
+        }
+    }
+}

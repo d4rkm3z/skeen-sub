@@ -8,7 +8,22 @@ A standalone Rust CLI for managing [sing-box](https://github.com/SagerNet/sing-b
 
 ## Development status
 
-The current build supports `--help` and `--version`. Subscription processing is planned.
+The experimental `generate` command builds a sing-box candidate offline.
+It reads local URI lists or Base64 feeds and supports VLESS with TCP/Reality,
+gRPC/TLS or WebSocket/TLS, plus Hysteria2 with TLS. The supported URI parameters
+are limited to the profiles in the [synthetic examples](tests/fixtures/subscriptions/).
+
+```sh
+cargo run --locked -- generate tests/fixtures/subscriptions/sing-box-template.json proxy \
+  target/example-candidate.json mock-a tests/fixtures/subscriptions/vless-plain.txt \
+  mock-b tests/fixtures/subscriptions/vless-base64.txt vps tests/fixtures/subscriptions/vps-mock.txt
+sing-box check -c target/example-candidate.json
+```
+
+Use a new output path each time. The command appends nodes to the named
+selector and preserves its existing members and the template's routing and DNS.
+Use an explicit port and `sni` in each URI. Keep private inputs and candidates
+under ignored `local/`.
 
 ## Roadmap
 

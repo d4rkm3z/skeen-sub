@@ -1,0 +1,1 @@
+vless://22222222-2222-4222-8222-222222222222@raw.example.invalid:443?encryption=none&security=reality&sni=raw.example.invalid&fp=chrome&pbk=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&sid=0123abcd&type=tcp&flow=xtls-rprx-vision#Mock%20Node

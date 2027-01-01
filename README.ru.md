@@ -8,7 +8,22 @@
 
 ## Состояние проекта
 
-В текущей сборке работают `--help` и `--version`. Обработка подписок запланирована.
+Экспериментальная команда `generate` собирает конфигурацию sing-box офлайн
+из локальных списков URI и Base64. Поддерживаются VLESS с TCP/Reality,
+gRPC/TLS и WebSocket/TLS, а также Hysteria2 с TLS. Набор параметров ограничен
+профилями из [синтетических примеров](tests/fixtures/subscriptions/).
+
+```sh
+cargo run --locked -- generate tests/fixtures/subscriptions/sing-box-template.json proxy \
+  target/example-candidate.json mock-a tests/fixtures/subscriptions/vless-plain.txt \
+  mock-b tests/fixtures/subscriptions/vless-base64.txt vps tests/fixtures/subscriptions/vps-mock.txt
+sing-box check -c target/example-candidate.json
+```
+
+Каждый раз указывай новый путь для результата. Команда добавляет узлы в
+указанный selector, сохраняя его существующие выходы, маршрутизацию и DNS
+из шаблона. В каждом URI указывай порт и `sni`. Личные исходные файлы и
+результаты храни в игнорируемом `local/`.
 
 ## Планы
 
