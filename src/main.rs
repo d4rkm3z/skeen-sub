@@ -7,7 +7,7 @@ mod state;
 use std::env;
 use std::process::ExitCode;
 
-const HELP: &str = "skeen-sub — sing-box subscription manager (development build)
+const HELP: &str = "skeen-sub — sing-box subscription manager
 
 Usage: skeen-sub [OPTION]
        skeen-sub generate TEMPLATE GROUP OUTPUT SOURCE FILE [SOURCE FILE ...]

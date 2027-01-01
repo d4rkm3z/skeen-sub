@@ -6,9 +6,12 @@
 
 用 Rust 编写的独立命令行工具，用于在路由器和 Linux 主机上管理 [sing-box](https://github.com/SagerNet/sing-box) 订阅。
 
-## 开发进度
+## 版本 0.1.0
 
-实验性 `generate` 命令可从本地 URI 列表或 Base64 订阅离线生成 sing-box 配置。
+[发布与使用指南](docs/release.md) · [变更日志](CHANGELOG.md) ·
+[Keenetic KN-1811](docs/keenetic-kn-1811.md)
+
+`generate` 命令可从本地 URI 列表或 Base64 订阅离线生成 sing-box 配置。
 它支持 VLESS 的 TCP/Reality、gRPC/TLS 和 WebSocket/TLS，以及使用 TLS 的 Hysteria2。
 支持的参数限于[合成示例](tests/fixtures/subscriptions/)中的配置。
 
@@ -50,12 +53,7 @@ python3 -EB tests/https_loopback.py ./target/release/skeen-sub
 `rollback STATE SING_BOX` 检查上一个已接受的版本，并与当前版本互换。
 索引同时切换配置和订阅快照。这些命令管理离线候选配置，配置激活与流量验证另行执行。
 
-## 开发计划
-
-- 从多个服务商导入代理链接和 Base64 编码的订阅。
-- 生成 sing-box 出站组，保留本地路由规则和 DNS 设置。
-- 某个服务商的订阅更新失败时，保留该服务商上一次可用的配置。
-- 支持定时运行，并可在 Keenetic 路由器上与 [SKeen](https://github.com/jinndi/SKeen) 集成。
+后续工作见[待办列表](BACKLOG.md)。
 
 ## 构建与检查
 

@@ -1,6 +1,6 @@
 [package]
 name = "skeen-sub"
-version = "0.1.0-dev"
+version = "0.1.0"
 edition = "2024"
 description = "Standalone Rust CLI for managing sing-box subscriptions"
 license = "MIT"

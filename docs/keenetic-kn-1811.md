@@ -64,9 +64,10 @@ the benchmark rows.
 
 ## Measurements
 
-The stripped musl binary built with Rust 1.94.0 occupies **772,048 bytes**
+The stripped `0.1.0-dev` binary built with Rust 1.94.0 occupies **772,048 bytes**
 on disk, or **396,071 bytes** compressed with `gzip -n`. Its SHA-256 is
 `39952c2106b0227a712d24a471fd7672e4f471bc273dff1ac1faa8265a7edd49`.
+Use the [release checksums](release.md) for packaged binaries.
 
 | Workload | RSS in KiB |
 |---|---:|

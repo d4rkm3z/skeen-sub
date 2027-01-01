@@ -6,9 +6,12 @@
 
 A standalone Rust CLI for managing [sing-box](https://github.com/SagerNet/sing-box) subscriptions on routers and Linux hosts.
 
-## Development status
+## Version 0.1.0
 
-The experimental `generate` command builds a sing-box candidate offline.
+[Release and usage guide](docs/release.md) · [Changelog](CHANGELOG.md) ·
+[Keenetic KN-1811](docs/keenetic-kn-1811.md)
+
+The `generate` command builds a sing-box candidate offline.
 It reads local URI lists or Base64 feeds and supports VLESS with TCP/Reality,
 gRPC/TLS or WebSocket/TLS, plus Hysteria2 with TLS. The supported URI parameters
 are limited to the profiles in the [synthetic examples](tests/fixtures/subscriptions/).
@@ -59,12 +62,7 @@ it with the current one. The index switches the configuration and feed snapshots
 together. These commands manage offline candidates. Activating a candidate and
 verifying traffic are separate operations.
 
-## Roadmap
-
-- Import proxy links and Base64 subscription feeds from multiple providers.
-- Generate sing-box outbound groups while preserving local routing and DNS settings.
-- Keep the last working data for each provider when a refresh fails.
-- Support scheduled runs and optional integration with [SKeen](https://github.com/jinndi/SKeen) on Keenetic routers.
+Future work is tracked in the [backlog](BACKLOG.md).
 
 ## Build and check
 

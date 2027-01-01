@@ -1,5 +1,23 @@
 use std::process::Command;
 
+#[test]
+fn release_cli_reports_package_version_and_commands() {
+    let binary = env!("CARGO_BIN_EXE_skeen-sub");
+    let version = Command::new(binary).arg("--version").output().unwrap();
+    assert!(version.status.success());
+    assert_eq!(
+        String::from_utf8(version.stdout).unwrap(),
+        concat!("skeen-sub ", env!("CARGO_PKG_VERSION"), "\n")
+    );
+    let help = Command::new(binary).arg("--help").output().unwrap();
+    assert!(help.status.success());
+    let help = String::from_utf8(help.stdout).unwrap();
+    for command in ["generate", "update", "status", "rollback"] {
+        assert!(help.contains(command));
+    }
+    assert!(!help.contains("development build"));
+}
+
 const TEMPLATE: &str = "tests/fixtures/subscriptions/sing-box-template.json";
 const PLAIN: &str = "tests/fixtures/subscriptions/vless-plain.txt";
 const BASE64: &str = "tests/fixtures/subscriptions/vless-base64.txt";
