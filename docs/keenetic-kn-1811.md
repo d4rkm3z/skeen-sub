@@ -89,6 +89,13 @@ These are emulator measurements for the listed synthetic workloads.
 Publication, stale cache fallback, and rollback passed on the ext4 test
 disk. The lab uses a Debian kernel and the upstream musl sing-box build.
 
+The v0.1.0 ARM64 binary extracted from the archive built at `34abd9a`
+also passed the full smoke test on QEMU 11.2.0 with Linux 4.9.320 and
+sing-box 1.13.3. The run covered generation and validation with 4 and
+1,024 synthetic nodes, generation rollback, and HTTPS refresh and stale
+fallback with a guest-loopback TLS server. Peak RSS for offline generation
+was 812 KiB with 4 nodes and 3,676–3,680 KiB with 1,024 nodes.
+
 ## Physical device traffic check
 
 The static ARM64 v0.1.0 build ran on KeeneticOS `5.02.C.2.0-1` with kernel

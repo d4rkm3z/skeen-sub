@@ -54,6 +54,10 @@ The v0.1.0 archives were also verified in local Linux 4.9 guests. Both
 packaged binaries reported the release version and generated candidates.
 On ARM64, sing-box 1.13.3 validated the candidates and the ext4 smoke test
 covered HTTPS refresh, stale-cache fallback, and rollback.
+For `34abd9a`, the extracted x86-64 binary reported `skeen-sub 0.1.0` and
+generated an offline candidate on QEMU 11.2.0 with Linux 4.9.320. The
+[KN-1811 lab notes](keenetic-kn-1811.md) record the ARM64 smoke test for
+the same rebuild.
 
 ## Generate and update
 
