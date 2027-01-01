@@ -39,6 +39,13 @@ On refresh failure an accepted feed is reported as `stale` with no expiry.
 A failed source without an accepted feed blocks publication. If every source
 fails, the current generation is kept.
 
+For HTTPS, add `--https SOURCE URL_FILE` for each remote feed after the
+local source pairs, if any. Store one HTTPS URL per file under `local/`
+with permissions `600`. The update uses `curl` from `PATH`, checks TLS,
+disables redirects and proxies, and limits each request to 15 seconds and
+1 MiB. Use `--ca-file CA_FILE` with a trusted CA for a private HTTPS server.
+The JSON status reports a failure category for a stale source.
+
 `rollback STATE SING_BOX` checks the previous accepted generation and swaps
 it with the current one. The index switches the configuration and feed snapshots
 together. These commands manage offline candidates. Activating a candidate and

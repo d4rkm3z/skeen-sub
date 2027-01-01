@@ -1,4 +1,7 @@
-use crate::generate::{Request, Result, candidate_bytes, read, read_source, valid_id};
+use crate::generate::{
+    Input, MAX_NODES, Request, Result, candidate_bytes, parse, read, read_source, valid_id,
+};
+use crate::source::{Failure, download};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -23,6 +26,8 @@ const CHECK_TIMEOUT: Duration = Duration::from_secs(15);
 struct SourceState {
     accepted_at_unix: u64,
     stale: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    failure: Option<Failure>,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -305,14 +310,22 @@ fn refresh(store: &mut Store<'_>, checker: &Path, request: &Request<'_>) -> Resu
         .filter(|generation| generation.sources.len() == request.sources.len())
         .is_some();
     let mut count = 0;
-    for (id, path) in &request.sources {
+    for (id, input) in &request.sources {
         let cached = store.index.current.as_ref().and_then(|generation| {
             generation
                 .sources
                 .get(*id)
                 .map(|state| (stored_feed(store.root, generation, id), state))
         });
-        let ((body, parsed), source_state) = match read_source(id, path) {
+        let fresh_data = match input {
+            Input::File(path) => read(path).map_err(|_| Failure::LocalFile),
+            Input::Https(path) => download(path, request.ca),
+        }
+        .and_then(|body| {
+            let parsed = parse(id, &body, MAX_NODES).map_err(|_| Failure::InvalidFeed)?;
+            Ok((body, parsed))
+        });
+        let ((body, parsed), source_state) = match fresh_data {
             Ok(data) => {
                 if same_feeds {
                     same_feeds = match &cached {
@@ -329,10 +342,11 @@ fn refresh(store: &mut Store<'_>, checker: &Path, request: &Request<'_>) -> Resu
                     SourceState {
                         accepted_at_unix: clock,
                         stale: false,
+                        failure: None,
                     },
                 )
             }
-            Err(_) => {
+            Err(failure) => {
                 let (path, state) =
                     cached.ok_or("A source failed and has no accepted snapshot.")?;
                 let data =
@@ -342,12 +356,13 @@ fn refresh(store: &mut Store<'_>, checker: &Path, request: &Request<'_>) -> Resu
                     SourceState {
                         accepted_at_unix: state.accepted_at_unix,
                         stale: true,
+                        failure: Some(failure),
                     },
                 )
             }
         };
         count += parsed.len();
-        if count > crate::generate::MAX_NODES {
+        if count > MAX_NODES {
             return Err("Too many proxy nodes.");
         }
         sources.insert((*id).to_owned(), source_state);
@@ -361,12 +376,11 @@ fn refresh(store: &mut Store<'_>, checker: &Path, request: &Request<'_>) -> Resu
             .as_mut()
             .expect("cache requires a generation");
         // Keep the accepted generation and only mark the attempted sources stale.
-        for id in sources.keys() {
-            current
+        for (id, stale) in sources {
+            *current
                 .sources
-                .get_mut(id)
-                .expect("cache requires an accepted source")
-                .stale = true;
+                .get_mut(&id)
+                .expect("cache requires an accepted source") = stale;
         }
         store.save()?;
         return Ok(report(&store.index, "kept", clock));
@@ -451,14 +465,15 @@ fn report(index: &Index, result: &str, clock: u64) -> Value {
         .sources
         .iter()
         .map(|(id, state)| {
-            (
-                id,
-                json!({
-                    "status": if state.stale { "stale" } else { "fresh" },
-                    "age_seconds": clock.saturating_sub(state.accepted_at_unix),
-                    "accepted_at_unix": state.accepted_at_unix,
-                }),
-            )
+            let mut item = json!({
+                "status": if state.stale { "stale" } else { "fresh" },
+                "age_seconds": clock.saturating_sub(state.accepted_at_unix),
+                "accepted_at_unix": state.accepted_at_unix,
+            });
+            if let Some(failure) = state.failure {
+                item["failure"] = json!(failure);
+            }
+            (id, item)
         })
         .collect();
     json!({"result": result, "config": format!("{}/{CONFIG}", current.name), "sources": sources})

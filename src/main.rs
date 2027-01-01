@@ -1,5 +1,7 @@
 mod generate;
 #[cfg(unix)]
+mod source;
+#[cfg(unix)]
 mod state;
 
 use std::env;
@@ -10,7 +12,8 @@ const HELP: &str = "skeen-sub — sing-box subscription manager (development bui
 Usage: skeen-sub [OPTION]
        skeen-sub generate TEMPLATE GROUP OUTPUT SOURCE FILE [SOURCE FILE ...]
                           [--bind GROUP SOURCE ...]
-       skeen-sub update STATE SING_BOX TEMPLATE GROUP SOURCE FILE [SOURCE FILE ...]
+       skeen-sub update STATE SING_BOX TEMPLATE GROUP [SOURCE FILE ...]
+                        [--https SOURCE URL_FILE ...] [--ca-file CA_FILE]
                         [--bind GROUP SOURCE ...]
        skeen-sub status STATE
        skeen-sub rollback STATE SING_BOX

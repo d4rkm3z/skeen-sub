@@ -34,6 +34,12 @@ sing-box check -c target/example-candidate.json
 刷新失败时，已接受的快照会标为 `stale`，且不会自动过期。若失败的来源没有快照，
 则阻止发布。若所有来源都失败，则保留当前配置。
 
+对于 HTTPS 订阅，在本地来源参数（如果有）之后添加 `--https SOURCE URL_FILE`。
+请在 `local/` 下权限为 `600` 的文件中保存单个 HTTPS URL。命令调用 `PATH`
+中的 `curl`，验证 TLS，禁用重定向和代理，并将单次请求限制在 15 秒和 1 MiB。
+私有 HTTPS 服务器可通过 `--ca-file CA_FILE` 指定受信任的 CA。
+JSON 状态包含 `stale` 来源的失败类别。
+
 `rollback STATE SING_BOX` 检查上一个已接受的版本，并与当前版本互换。
 索引同时切换配置和订阅快照。这些命令管理离线候选配置，配置激活与流量验证另行执行。
 

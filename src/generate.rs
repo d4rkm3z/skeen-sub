@@ -8,7 +8,7 @@ use std::io::{Read, Write};
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::path::Path;
 
-const MAX_FILE_BYTES: u64 = 1024 * 1024;
+pub(crate) const MAX_FILE_BYTES: u64 = 1024 * 1024;
 pub(crate) const MAX_NODES: usize = 1024;
 const MAX_SOURCES: usize = 16;
 const MAX_BINDINGS: usize = 64;
@@ -17,6 +17,12 @@ const BAD_URI: &str = "Invalid or unsupported proxy URI.";
 pub(crate) type Result<T> = std::result::Result<T, &'static str>;
 type Bindings<'a> = BTreeMap<&'a str, HashSet<&'a str>>;
 
+#[derive(Clone, Copy)]
+pub(crate) enum Input<'a> {
+    File(&'a Path),
+    Https(&'a Path),
+}
+
 pub fn run(args: &[OsString]) -> Result<()> {
     let [template, group, output, inputs @ ..] = args else {
         return Err("Invalid generate arguments. Run 'skeen-sub --help' for usage.");
@@ -24,7 +30,10 @@ pub fn run(args: &[OsString]) -> Result<()> {
     let request = Request::new(Path::new(template), group, inputs)?;
     let mut nodes = Vec::new();
     let mut count = 0;
-    for (id, path) in &request.sources {
+    for (id, input) in &request.sources {
+        let Input::File(path) = input else {
+            return Err("HTTPS sources require the update command.");
+        };
         let (_, source) = read_source(id, path)?;
         count += source.len();
         if count > MAX_NODES {
@@ -38,7 +47,8 @@ pub fn run(args: &[OsString]) -> Result<()> {
 
 pub(crate) struct Request<'a> {
     template: &'a Path,
-    pub(crate) sources: Vec<(&'a str, &'a Path)>,
+    pub(crate) sources: Vec<(&'a str, Input<'a>)>,
+    pub(crate) ca: Option<&'a Path>,
     bindings: Bindings<'a>,
 }
 
@@ -50,12 +60,15 @@ impl<'a> Request<'a> {
     ) -> Result<Self> {
         let split = inputs
             .chunks(2)
-            .position(|pair| pair[0] == "--bind")
+            .position(|pair| {
+                pair[0]
+                    .to_str()
+                    .is_some_and(|value| value.starts_with("--"))
+            })
             .map_or(inputs.len(), |index| 2 * index);
-        let (sources, binding_args) = inputs.split_at(split);
-        if sources.is_empty() || !sources.len().is_multiple_of(2) || sources.len() / 2 > MAX_SOURCES
-        {
-            return Err("Expected one to sixteen source ID and file pairs.");
+        let (sources, mut options) = inputs.split_at(split);
+        if !sources.len().is_multiple_of(2) {
+            return Err("Expected source ID and file pairs.");
         }
         let group = group
             .to_str()
@@ -63,20 +76,57 @@ impl<'a> Request<'a> {
             .ok_or("Invalid group tag.")?;
         let mut ids = HashSet::new();
         let mut paths = Vec::new();
-        for pair in sources.chunks_exact(2) {
-            let id = pair[0]
+        let mut add_source = |id: &'a OsString, input| {
+            let id = id
                 .to_str()
                 .filter(|id| valid_id(id))
                 .ok_or("Invalid source ID.")?;
             if !ids.insert(id) {
                 return Err("Duplicate source ID.");
             }
-            paths.push((id, Path::new(&pair[1])));
+            if paths.len() == MAX_SOURCES {
+                return Err("Too many sources.");
+            }
+            paths.push((id, input));
+            Ok(())
+        };
+        for pair in sources.chunks_exact(2) {
+            add_source(&pair[0], Input::File(Path::new(&pair[1])))?;
         }
-        let bindings = parse_bindings(group, &ids, binding_args)?;
+        let mut binding_args = Vec::new();
+        let mut ca = None;
+        let mut has_https = false;
+        while let [flag, rest @ ..] = options {
+            options = match (flag.to_str(), rest) {
+                (Some("--https"), [id, file, remaining @ ..]) => {
+                    add_source(id, Input::Https(Path::new(file)))?;
+                    has_https = true;
+                    remaining
+                }
+                (Some("--bind"), [tag, id, remaining @ ..])
+                    if binding_args.len() < MAX_BINDINGS =>
+                {
+                    binding_args.push((tag, id));
+                    remaining
+                }
+                (Some("--ca-file"), [file, remaining @ ..]) if ca.is_none() => {
+                    ca = Some(Path::new(file));
+                    remaining
+                }
+                _ => return Err("Invalid source or group option."),
+            };
+        }
+        if paths.is_empty() {
+            return Err("Expected at least one source.");
+        }
+        if ca.is_some() && !has_https {
+            return Err("--ca-file requires an HTTPS source.");
+        }
+        let bindings = parse_bindings(group, &ids, &binding_args)?;
         Ok(Self {
             template,
             sources: paths,
+            ca,
             bindings,
         })
     }
@@ -96,25 +146,19 @@ impl<'a> Request<'a> {
 fn parse_bindings<'a>(
     primary: &'a str,
     ids: &HashSet<&'a str>,
-    args: &'a [OsString],
+    args: &[(&'a OsString, &'a OsString)],
 ) -> Result<Bindings<'a>> {
     if args.is_empty() {
         return Ok(BTreeMap::from([(primary, ids.clone())]));
     }
-    if !args.len().is_multiple_of(3) || args.len() / 3 > MAX_BINDINGS {
-        return Err("Expected --bind GROUP SOURCE for each binding.");
-    }
     let mut bindings = Bindings::new();
     let mut assigned = HashSet::new();
-    for parts in args.chunks_exact(3) {
-        if parts[0] != "--bind" {
-            return Err("Expected --bind GROUP SOURCE for each binding.");
-        }
-        let tag = parts[1]
+    for (tag, id) in args {
+        let tag = tag
             .to_str()
             .filter(|tag| !tag.is_empty())
             .ok_or("Invalid group tag.")?;
-        let id = parts[2]
+        let id = id
             .to_str()
             .filter(|id| ids.contains(id))
             .ok_or("Unknown source in binding.")?;
@@ -165,7 +209,7 @@ fn decode_base64(bytes: &[u8]) -> Option<Vec<u8>> {
         .find_map(|engine| engine.decode(bytes).ok())
 }
 
-fn parse(id: &str, body: &[u8], remaining: usize) -> Result<Vec<Value>> {
+pub(crate) fn parse(id: &str, body: &[u8], remaining: usize) -> Result<Vec<Value>> {
     let text = std::str::from_utf8(body).map_err(|_| "Subscription must be UTF-8.")?;
     let text = text.trim_start_matches('\u{feff}').trim();
     let decoded;
