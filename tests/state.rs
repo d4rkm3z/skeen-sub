@@ -286,6 +286,38 @@ fn cosmetic_feed_changes_do_not_replace_the_previous_config() {
 }
 
 #[test]
+fn state_commands_reject_directories_accessible_to_group_or_others() {
+    let tmp = TestRun::new();
+    let initial = report(tmp.update(PLAIN.as_ref()));
+    let index = tmp.state.join("index.json");
+    let original_index = fs::read(&index).unwrap();
+    let config = tmp.state.join(initial["config"].as_str().unwrap());
+    let original_config = fs::read(&config).unwrap();
+
+    for mode in [0o750, 0o705] {
+        fs::set_permissions(&tmp.state, fs::Permissions::from_mode(mode)).unwrap();
+        for (command, output) in [
+            ("update", tmp.update(PLAIN.as_ref())),
+            ("status", tmp.status()),
+            ("rollback", tmp.rollback()),
+        ] {
+            assert!(!output.status.success(), "{command} accepted mode {mode:o}");
+            assert!(output.stdout.is_empty());
+            assert!(
+                String::from_utf8_lossy(&output.stderr).contains("State directory must be private"),
+                "{command} must reject directory permissions before using the state"
+            );
+        }
+        assert_eq!(fs::read(&index).unwrap(), original_index);
+        assert_eq!(fs::read(&config).unwrap(), original_config);
+        assert_eq!(generation_count(&tmp.state), 1);
+    }
+
+    fs::set_permissions(&tmp.state, fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(report(tmp.status())["config"], initial["config"]);
+}
+
+#[test]
 fn corrupt_index_leaves_generations_untouched() {
     let tmp = TestRun::new();
     let initial = report(tmp.update(PLAIN.as_ref()));
