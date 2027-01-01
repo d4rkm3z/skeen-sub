@@ -13,6 +13,7 @@ Usage: skeen-sub [OPTION]
        skeen-sub update STATE SING_BOX TEMPLATE GROUP SOURCE FILE [SOURCE FILE ...]
                         [--bind GROUP SOURCE ...]
        skeen-sub status STATE
+       skeen-sub rollback STATE SING_BOX
 
 Options:
   -h, --help       Show this help
@@ -31,12 +32,12 @@ fn main() -> ExitCode {
         };
     }
     #[cfg(unix)]
-    if matches!(option.to_str(), Some("update" | "status")) {
+    if matches!(option.to_str(), Some("update" | "status" | "rollback")) {
         let args = args.collect::<Vec<_>>();
-        let result = if option == "update" {
-            state::update(&args)
-        } else {
-            state::status(&args)
+        let result = match option.to_str() {
+            Some("update") => state::update(&args),
+            Some("rollback") => state::rollback(&args),
+            _ => state::status(&args),
         };
         return match result {
             Ok(value) => {

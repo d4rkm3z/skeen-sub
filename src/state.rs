@@ -316,7 +316,10 @@ fn refresh(store: &mut Store<'_>, checker: &Path, request: &Request<'_>) -> Resu
             Ok(data) => {
                 if same_feeds {
                     same_feeds = match &cached {
-                        Some((path, _)) => matches_file(path, &data.0)?,
+                        Some((path, _)) => {
+                            matches_file(path, &data.0)?
+                                || read_source(id, path).is_ok_and(|(_, old)| old == data.1)
+                        }
                         None => false,
                     };
                 }
@@ -401,7 +404,11 @@ fn refresh(store: &mut Store<'_>, checker: &Path, request: &Request<'_>) -> Resu
     sync_directory(store.root).map_err(|_| "Could not sync state directory.")?;
     store.index.previous = store.index.current.replace(Generation { name, sources });
     store.save()?;
-    Ok(report(&store.index, "published", clock))
+    let mut result = report(&store.index, "published", clock);
+    if store.prune().is_err() {
+        result["cleanup_pending"] = json!(true);
+    }
+    Ok(result)
 }
 
 fn stored_feed(root: &Path, generation: &Generation, id: &str) -> PathBuf {
@@ -414,6 +421,26 @@ pub(crate) fn status(args: &[OsString]) -> Result<Value> {
     };
     let store = Store::open(Path::new(root), false)?;
     Ok(report(&store.index, "status", now()?))
+}
+
+pub(crate) fn rollback(args: &[OsString]) -> Result<Value> {
+    let [root, checker] = args else {
+        return Err("Expected state directory and sing-box binary.");
+    };
+    let mut store = Store::open(Path::new(root), false)?;
+    let previous = store
+        .index
+        .previous
+        .as_ref()
+        .ok_or("No previous accepted generation.")?;
+    let clock = now()?;
+    validate(
+        Path::new(checker),
+        &store.root.join(&previous.name).join(CONFIG),
+    )?;
+    std::mem::swap(&mut store.index.current, &mut store.index.previous);
+    store.save()?;
+    Ok(report(&store.index, "rolled_back", clock))
 }
 
 fn report(index: &Index, result: &str, clock: u64) -> Value {
@@ -442,4 +469,25 @@ fn now() -> Result<u64> {
         .duration_since(UNIX_EPOCH)
         .map(|time| time.as_secs())
         .map_err(|_| "System time precedes the Unix epoch.")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validator_timeout_kills_a_stalled_process() {
+        let directory = tempfile::tempdir().unwrap();
+        let checker = directory.path().join("checker");
+        fs::write(&checker, "#!/bin/sh\nexec sleep 3\n").unwrap();
+        fs::set_permissions(&checker, fs::Permissions::from_mode(0o700)).unwrap();
+        let start = Instant::now();
+        let timeout = Duration::from_millis(100);
+        assert_eq!(
+            validate_with_timeout(&checker, &directory.path().join("config"), timeout),
+            Err("sing-box check timed out.")
+        );
+        assert!(start.elapsed() >= timeout);
+        assert!(start.elapsed() < Duration::from_secs(3));
+    }
 }

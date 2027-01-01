@@ -39,6 +39,11 @@ On refresh failure an accepted feed is reported as `stale` with no expiry.
 A failed source without an accepted feed blocks publication. If every source
 fails, the current generation is kept.
 
+`rollback STATE SING_BOX` checks the previous accepted generation and swaps
+it with the current one. The index switches the configuration and feed snapshots
+together. These commands manage offline candidates. Activating a candidate and
+verifying traffic are separate operations.
+
 ## Roadmap
 
 - Import proxy links and Base64 subscription feeds from multiple providers.
