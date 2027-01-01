@@ -61,7 +61,7 @@ def static_elf(path, machine):
 
 
 def archive(path, prefix, binary, license_text):
-    with path.open("xb") as output, gzip.GzipFile(filename="", fileobj=output, mtime=0) as compressed:
+    with path.open("xb") as output, gzip.GzipFile(filename="", mode="wb", fileobj=output, mtime=0) as compressed:
         with tarfile.open(fileobj=compressed, mode="w", format=tarfile.USTAR_FORMAT) as tar:
             for name, data, mode in (("skeen-sub", binary, 0o755), ("LICENSE", license_text, 0o644)):
                 entry = tarfile.TarInfo(f"{prefix}/{name}")

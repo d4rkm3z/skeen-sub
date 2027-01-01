@@ -47,7 +47,7 @@ class PackageTests(unittest.TestCase):
 
     def package(self, output="dist", tag="v0.1.0"):
         return subprocess.run(
-            [sys.executable, "-EB", self.script, "--output-dir", self.root / output,
+            [sys.executable, "-EB", "-W", "error::FutureWarning", self.script, "--output-dir", self.root / output,
              "--tag", tag],
             cwd=self.root, capture_output=True, timeout=5,
         )
