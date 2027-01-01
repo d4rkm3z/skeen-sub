@@ -28,6 +28,17 @@ include the primary group and assign every source to at least one group.
 Use an explicit port and `sni` in each URI. Keep private inputs and candidates
 under ignored `local/`.
 
+### Local state
+
+On Unix, `update STATE SING_BOX TEMPLATE GROUP SOURCE FILE ... [--bind GROUP SOURCE ...]`
+reads local feeds and publishes a generation only after `sing-box check`.
+Use a dedicated private state directory, such as `local/state`, and the path
+to the trusted sing-box binary. `status STATE` prints JSON with the current
+configuration path relative to the state directory and each source's age in seconds.
+On refresh failure an accepted feed is reported as `stale` with no expiry.
+A failed source without an accepted feed blocks publication. If every source
+fails, the current generation is kept.
+
 ## Roadmap
 
 - Import proxy links and Base64 subscription feeds from multiple providers.

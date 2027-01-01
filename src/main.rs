@@ -1,4 +1,6 @@
 mod generate;
+#[cfg(unix)]
+mod state;
 
 use std::env;
 use std::process::ExitCode;
@@ -8,6 +10,9 @@ const HELP: &str = "skeen-sub — sing-box subscription manager (development bui
 Usage: skeen-sub [OPTION]
        skeen-sub generate TEMPLATE GROUP OUTPUT SOURCE FILE [SOURCE FILE ...]
                           [--bind GROUP SOURCE ...]
+       skeen-sub update STATE SING_BOX TEMPLATE GROUP SOURCE FILE [SOURCE FILE ...]
+                        [--bind GROUP SOURCE ...]
+       skeen-sub status STATE
 
 Options:
   -h, --help       Show this help
@@ -19,6 +24,25 @@ fn main() -> ExitCode {
     if option == "generate" {
         return match generate::run(&args.collect::<Vec<_>>()) {
             Ok(()) => ExitCode::SUCCESS,
+            Err(message) => {
+                eprintln!("{message}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    #[cfg(unix)]
+    if matches!(option.to_str(), Some("update" | "status")) {
+        let args = args.collect::<Vec<_>>();
+        let result = if option == "update" {
+            state::update(&args)
+        } else {
+            state::status(&args)
+        };
+        return match result {
+            Ok(value) => {
+                println!("{value}");
+                ExitCode::SUCCESS
+            }
             Err(message) => {
                 eprintln!("{message}");
                 ExitCode::FAILURE

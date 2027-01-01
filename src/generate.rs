@@ -9,51 +9,88 @@ use std::net::{Ipv4Addr, Ipv6Addr};
 use std::path::Path;
 
 const MAX_FILE_BYTES: u64 = 1024 * 1024;
-const MAX_NODES: usize = 1024;
+pub(crate) const MAX_NODES: usize = 1024;
 const MAX_SOURCES: usize = 16;
 const MAX_BINDINGS: usize = 64;
 const MAX_URI_BYTES: usize = 8192;
 const BAD_URI: &str = "Invalid or unsupported proxy URI.";
-type Result<T> = std::result::Result<T, &'static str>;
+pub(crate) type Result<T> = std::result::Result<T, &'static str>;
 type Bindings<'a> = BTreeMap<&'a str, HashSet<&'a str>>;
 
 pub fn run(args: &[OsString]) -> Result<()> {
     let [template, group, output, inputs @ ..] = args else {
         return Err("Invalid generate arguments. Run 'skeen-sub --help' for usage.");
     };
-    let split = inputs
-        .chunks(2)
-        .position(|pair| pair[0] == "--bind")
-        .map_or(inputs.len(), |index| 2 * index);
-    let (sources, binding_args) = inputs.split_at(split);
-    if sources.is_empty() || !sources.len().is_multiple_of(2) || sources.len() / 2 > MAX_SOURCES {
-        return Err("Expected one to sixteen source ID and file pairs.");
-    }
-    let group = group
-        .to_str()
-        .filter(|tag| !tag.is_empty())
-        .ok_or("Invalid group tag.")?;
-    let mut config: Value = serde_json::from_slice(&read(Path::new(template))?)
-        .map_err(|_| "Invalid template JSON.")?;
-    let mut ids = HashSet::new();
+    let request = Request::new(Path::new(template), group, inputs)?;
     let mut nodes = Vec::new();
-    let mut node_count = 0;
-    for pair in sources.chunks_exact(2) {
-        let id = pair[0]
-            .to_str()
-            .filter(|id| valid_id(id))
-            .ok_or("Invalid source ID.")?;
-        if !ids.insert(id) {
-            return Err("Duplicate source ID.");
+    let mut count = 0;
+    for (id, path) in &request.sources {
+        let (_, source) = read_source(id, path)?;
+        count += source.len();
+        if count > MAX_NODES {
+            return Err("Too many proxy nodes.");
         }
-        let body = read(Path::new(&pair[1]))?;
-        let source = parse(id, &body, MAX_NODES - node_count)?;
-        node_count += source.len();
-        nodes.push((id, source));
+        nodes.push(source);
     }
-    let bindings = parse_bindings(group, &ids, binding_args)?;
-    merge(&mut config, &bindings, nodes)?;
+    let config = request.render(nodes)?;
     write_candidate(Path::new(output), &config)
+}
+
+pub(crate) struct Request<'a> {
+    template: &'a Path,
+    pub(crate) sources: Vec<(&'a str, &'a Path)>,
+    bindings: Bindings<'a>,
+}
+
+impl<'a> Request<'a> {
+    pub(crate) fn new(
+        template: &'a Path,
+        group: &'a OsString,
+        inputs: &'a [OsString],
+    ) -> Result<Self> {
+        let split = inputs
+            .chunks(2)
+            .position(|pair| pair[0] == "--bind")
+            .map_or(inputs.len(), |index| 2 * index);
+        let (sources, binding_args) = inputs.split_at(split);
+        if sources.is_empty() || !sources.len().is_multiple_of(2) || sources.len() / 2 > MAX_SOURCES
+        {
+            return Err("Expected one to sixteen source ID and file pairs.");
+        }
+        let group = group
+            .to_str()
+            .filter(|tag| !tag.is_empty())
+            .ok_or("Invalid group tag.")?;
+        let mut ids = HashSet::new();
+        let mut paths = Vec::new();
+        for pair in sources.chunks_exact(2) {
+            let id = pair[0]
+                .to_str()
+                .filter(|id| valid_id(id))
+                .ok_or("Invalid source ID.")?;
+            if !ids.insert(id) {
+                return Err("Duplicate source ID.");
+            }
+            paths.push((id, Path::new(&pair[1])));
+        }
+        let bindings = parse_bindings(group, &ids, binding_args)?;
+        Ok(Self {
+            template,
+            sources: paths,
+            bindings,
+        })
+    }
+
+    pub(crate) fn render(&self, nodes: Vec<Vec<Value>>) -> Result<Value> {
+        if nodes.iter().map(Vec::len).sum::<usize>() > MAX_NODES {
+            return Err("Too many proxy nodes.");
+        }
+        let mut config: Value =
+            serde_json::from_slice(&read(self.template)?).map_err(|_| "Invalid template JSON.")?;
+        let sources = self.sources.iter().map(|(id, _)| *id).zip(nodes).collect();
+        merge(&mut config, &self.bindings, sources)?;
+        Ok(config)
+    }
 }
 
 fn parse_bindings<'a>(
@@ -92,7 +129,7 @@ fn parse_bindings<'a>(
     Ok(bindings)
 }
 
-fn valid_id(id: &str) -> bool {
+pub(crate) fn valid_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 32
         && id
@@ -100,7 +137,7 @@ fn valid_id(id: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
 }
 
-fn read(path: &Path) -> Result<Vec<u8>> {
+pub(crate) fn read(path: &Path) -> Result<Vec<u8>> {
     if !fs::metadata(path).is_ok_and(|info| info.is_file()) {
         return Err("Input must be a readable regular file.");
     }
@@ -113,6 +150,12 @@ fn read(path: &Path) -> Result<Vec<u8>> {
         return Err("Input exceeds the size limit.");
     }
     Ok(bytes)
+}
+
+pub(crate) fn read_source(id: &str, path: &Path) -> Result<(Vec<u8>, Vec<Value>)> {
+    let body = read(path)?;
+    let nodes = parse(id, &body, MAX_NODES)?;
+    Ok((body, nodes))
 }
 
 fn decode_base64(bytes: &[u8]) -> Option<Vec<u8>> {
@@ -427,13 +470,19 @@ fn write_candidate(path: &Path, config: &Value) -> Result<()> {
         .unwrap_or_else(|| Path::new("."));
     let mut file =
         tempfile::NamedTempFile::new_in(directory).map_err(|_| "Could not stage candidate.")?;
-    serde_json::to_writer_pretty(&mut file, config).map_err(|_| "Could not write candidate.")?;
-    file.write_all(b"\n")
+    let bytes = candidate_bytes(config)?;
+    file.write_all(&bytes)
         .and_then(|()| file.as_file().sync_all())
         .map_err(|_| "Could not write candidate.")?;
     file.persist_noclobber(path)
         .map_err(|_| "Could not create candidate. Use a new output path.")?;
     Ok(())
+}
+
+pub(crate) fn candidate_bytes(config: &Value) -> Result<Vec<u8>> {
+    let mut bytes = serde_json::to_vec_pretty(config).map_err(|_| "Could not render candidate.")?;
+    bytes.push(b'\n');
+    Ok(bytes)
 }
 
 #[cfg(test)]

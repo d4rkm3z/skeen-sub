@@ -25,6 +25,15 @@ sing-box check -c target/example-candidate.json
 每条 URI 都需要指定端口和 `sni`。请将私有输入和生成结果
 放在 Git 忽略的 `local/` 目录中。
 
+### 本地状态
+
+在 Unix 上，`update STATE SING_BOX TEMPLATE GROUP SOURCE FILE ... [--bind GROUP SOURCE ...]`
+读取本地订阅并在通过 `sing-box check` 后发布配置。请使用独立且私有的状态目录
+（如 `local/state`）以及可信的 sing-box 可执行文件。`status STATE` 输出 JSON，
+包含相对于状态目录的当前配置路径及每个来源的数据年龄（秒）。
+刷新失败时，已接受的快照会标为 `stale`，且不会自动过期。若失败的来源没有快照，
+则阻止发布。若所有来源都失败，则保留当前配置。
+
 ## 开发计划
 
 - 从多个服务商导入代理链接和 Base64 编码的订阅。
