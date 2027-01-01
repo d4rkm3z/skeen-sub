@@ -26,6 +26,34 @@ pub(crate) enum Failure {
     HttpsTransport,
 }
 
+impl Failure {
+    pub(crate) fn without_snapshot(self) -> &'static str {
+        match self {
+            Self::LocalFile => "Could not read the local feed. No accepted snapshot is available.",
+            Self::InvalidFeed => {
+                "The response is not a supported subscription. No accepted snapshot is available."
+            }
+            Self::HttpsUrl => {
+                "Expected an owner-only file with one HTTPS URL. No accepted snapshot is available."
+            }
+            Self::HttpsTimeout => "HTTPS request timed out. No accepted snapshot is available.",
+            Self::HttpsTls => {
+                "HTTPS TLS verification or handshake failed. No accepted snapshot is available."
+            }
+            Self::HttpsRedirect => "HTTPS redirect was refused. No accepted snapshot is available.",
+            Self::HttpsHttp => {
+                "HTTPS request did not return HTTP 200. No accepted snapshot is available."
+            }
+            Self::HttpsSize => {
+                "HTTPS response exceeded the size limit. No accepted snapshot is available."
+            }
+            Self::HttpsTransport => {
+                "Could not complete the HTTPS transfer. No accepted snapshot is available."
+            }
+        }
+    }
+}
+
 pub(crate) fn download(secret: &Path, ca: Option<&Path>) -> Result<Vec<u8>, Failure> {
     let url = read_url(secret)?;
     let mut command = Command::new("curl");

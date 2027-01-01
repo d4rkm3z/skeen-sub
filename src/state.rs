@@ -347,8 +347,7 @@ fn refresh(store: &mut Store<'_>, checker: &Path, request: &Request<'_>) -> Resu
                 )
             }
             Err(failure) => {
-                let (path, state) =
-                    cached.ok_or("A source failed and has no accepted snapshot.")?;
+                let (path, state) = cached.ok_or_else(|| failure.without_snapshot())?;
                 let data =
                     read_source(id, &path).map_err(|_| "Accepted source snapshot is invalid.")?;
                 (

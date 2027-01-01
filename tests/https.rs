@@ -71,4 +71,14 @@ fn update_loads_https_from_private_url_file_and_reuses_snapshot_on_failure() {
     assert_eq!(failed["config"], first["config"]);
     assert_eq!(failed["sources"]["mock-a"]["status"], "stale");
     assert_eq!(failed["sources"]["mock-a"]["failure"], "https_timeout");
+
+    write_executable(
+        &curl,
+        "#!/bin/sh\ncat >/dev/null\nexec /usr/bin/head -c 2097152 /dev/zero\n",
+    );
+    let oversized = update();
+    assert!(oversized.status.success());
+    let oversized: Value = serde_json::from_slice(&oversized.stdout).unwrap();
+    assert_eq!(oversized["config"], first["config"]);
+    assert_eq!(oversized["sources"]["mock-a"]["failure"], "https_size");
 }

@@ -40,6 +40,13 @@ sing-box check -c target/example-candidate.json
 私有 HTTPS 服务器可通过 `--ca-file CA_FILE` 指定受信任的 CA。
 JSON 状态包含 `stale` 来源的失败类别。
 
+构建后可用 Python 3、OpenSSL 和 curl 运行本地 HTTPS 测试。
+添加 `--sing-box /path/to/sing-box` 可使用真实的 sing-box 验证候选配置。
+
+```sh
+python3 -EB tests/https_loopback.py ./target/release/skeen-sub
+```
+
 `rollback STATE SING_BOX` 检查上一个已接受的版本，并与当前版本互换。
 索引同时切换配置和订阅快照。这些命令管理离线候选配置，配置激活与流量验证另行执行。
 

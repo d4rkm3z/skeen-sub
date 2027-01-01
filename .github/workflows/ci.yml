@@ -18,3 +18,4 @@ jobs:
       - run: cargo test --locked
       - run: cargo build --locked --release
       - run: ./target/release/skeen-sub --version
+      - run: python3 -EB tests/https_loopback.py ./target/release/skeen-sub

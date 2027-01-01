@@ -46,6 +46,14 @@ disables redirects and proxies, and limits each request to 15 seconds and
 1 MiB. Use `--ca-file CA_FILE` with a trusted CA for a private HTTPS server.
 The JSON status reports a failure category for a stale source.
 
+Run the local HTTPS test with Python 3, OpenSSL and curl after building.
+Add `--sing-box /path/to/sing-box` to validate the candidate with a real
+sing-box binary during the test.
+
+```sh
+python3 -EB tests/https_loopback.py ./target/release/skeen-sub
+```
+
 `rollback STATE SING_BOX` checks the previous accepted generation and swaps
 it with the current one. The index switches the configuration and feed snapshots
 together. These commands manage offline candidates. Activating a candidate and

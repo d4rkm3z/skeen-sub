@@ -47,6 +47,14 @@ sing-box check -c target/example-candidate.json
 `--ca-file CA_FILE`. JSON-статус показывает категорию сбоя для источника
 со статусом `stale`.
 
+Для локального HTTPS-теста после сборки нужны Python 3, OpenSSL и curl.
+Чтобы проверить кандидат настоящим sing-box, добавь
+`--sing-box /путь/к/sing-box`.
+
+```sh
+python3 -EB tests/https_loopback.py ./target/release/skeen-sub
+```
+
 `rollback STATE SING_BOX` проверяет предыдущее принятое поколение и меняет
 его местами с текущим. Индекс переключает конфиг и снимки подписок вместе.
 Эти команды управляют офлайн-кандидатами. Активация конфига и проверка

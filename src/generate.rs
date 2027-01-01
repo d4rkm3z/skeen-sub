@@ -60,11 +60,7 @@ impl<'a> Request<'a> {
     ) -> Result<Self> {
         let split = inputs
             .chunks(2)
-            .position(|pair| {
-                pair[0]
-                    .to_str()
-                    .is_some_and(|value| value.starts_with("--"))
-            })
+            .position(|pair| matches!(pair[0].to_str(), Some("--bind" | "--https" | "--ca-file")))
             .map_or(inputs.len(), |index| 2 * index);
         let (sources, mut options) = inputs.split_at(split);
         if !sources.len().is_multiple_of(2) {
